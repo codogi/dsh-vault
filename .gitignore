@@ -1,0 +1,16 @@
+# 本仓库只保存"配置方式"，不保存任何凭据。
+
+# 绝不入库
+.credentials.yaml
+credentials.yaml
+*.pem
+*.key
+
+# 本机产物
+.DS_Store
+node_modules/
+.vault-backup/
+*.log
+
+# 客户端状态的敏感/私有部分（正常情况下 state/ 里的文件本身是可以入库的）
+state/private/

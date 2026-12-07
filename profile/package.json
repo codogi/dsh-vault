@@ -1,0 +1,25 @@
+{
+  "name": "dsh-profile-desktop",
+  "private": true,
+  "dependencies": {
+    "dsh-better-sidebar": "0.33.0",
+    "dsh-claude-style": "0.22.2",
+    "dsh-cost-meter": "1.9.87",
+    "dsh-ops": "^0.5.5",
+    "dsh-ui-zoom": "0.4.5",
+    "dshmarket": "^1.80.0"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dshmarket",
+        "dsh-ops",
+        "dsh-cost-meter",
+        "dsh-better-sidebar",
+        "dsh-ui-zoom"
+      ]
+    }
+  }
+}
