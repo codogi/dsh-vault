@@ -76,7 +76,22 @@ window.__ModuleLoader__.load({
     // The `costUsage` projection is denominated in the cost-meter pricing
     // currency (USD); the display symbol, rate and precision come from that
     // plugin's live config once it is reachable.
-    let currency = { symbol: '$', rate: 1, decimals: 2 }
+    const CURRENCY_KEY = 'dsh-session-hud:currency'
+    const DEFAULT_CURRENCY = { symbol: '¥', rate: 6.6706, decimals: 2 }
+
+    function storedCurrency() {
+      try {
+        const raw = window.localStorage.getItem(CURRENCY_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed.symbol === 'string' && Number(parsed.rate) > 0) {
+          return { symbol: parsed.symbol, rate: Number(parsed.rate), decimals: Number(parsed.decimals) || 2 }
+        }
+      } catch { /* ignore malformed overrides */ }
+      return null
+    }
+
+    let currency = storedCurrency() || DEFAULT_CURRENCY
     const currencyListeners = new Set()
 
     function setCurrency(next) {
@@ -533,10 +548,18 @@ window.__ModuleLoader__.load({
           } catch {
             remote = undefined
           }
+          if (!remote) {
+            try {
+              const registry = typeof ctx.get === 'function' ? ctx.get('remote') : undefined
+              if (registry && typeof registry === 'object' && registry.costMeter) remote = registry.costMeter
+            } catch { /* ignore */ }
+          }
           if (remote && typeof remote.getState === 'function') {
             remote.getState().then((state) => {
               if (disposed) return
-              const config = state && state.config ? state.config : null
+              const config = (state && state.config)
+                || (state && state.state && state.state.config)
+                || null
               if (!config) return
               const rate = Number(config.exchangeRate)
               if (!Number.isFinite(rate) || rate <= 0) return
