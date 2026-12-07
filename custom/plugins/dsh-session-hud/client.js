@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       'cache.label': '缓存命中',
       'cache.desc': '缓存读取 ÷（未缓存输入 + 缓存读 + 缓存写），含子任务',
       'turn.label': '本轮速度',
-      'turn.desc': '最近一个已完成步骤的输出速度；无计时时回退为全会话解码速度',
+      'turn.desc': '本轮最近 30 秒的平均输出速度；停下来后会在这 30 秒窗口内逐渐下降，结束后显示整轮平均值',
       'live.label': '近 5 秒速度',
       'live.desc': '滑动 5 秒平均输出速度，含子任务增量；无输出时显示 0 t/s',
       'ttft.label': '首字延迟',
@@ -95,8 +95,8 @@ window.__ModuleLoader__.load({
       'cost.desc': 'Session + subagents, converted with the cost-meter currency and rate',
       'cache.label': 'Cache hit',
       'cache.desc': 'cache read / prompt input, subagents included',
-      'turn.label': 'Last turn speed',
-      'turn.desc': 'Decode speed of the last settled step; falls back to the session rate',
+      'turn.label': 'Turn speed',
+      'turn.desc': 'Average output rate of the current turn over the last 30 seconds; tapers when output stops and shows the turn average once it ends',
       'live.label': 'Live 5s speed',
       'live.desc': 'Sliding 5s average including subagent deltas; 0 t/s when idle',
       'ttft.label': 'First token',
@@ -300,6 +300,14 @@ window.__ModuleLoader__.load({
       return { speed: null, charsPerToken: null, model: null }
     }
 
+    function lastAssistantTurn(nodes) {
+      for (let index = nodes.length - 1; index >= 0; index -= 1) {
+        const node = nodes[index]
+        if (node.kind === 'assistant') return node.turn
+      }
+      return null
+    }
+
     function toolCounts(nodes) {
       let calls = 0
       let errors = 0
@@ -429,12 +437,15 @@ window.__ModuleLoader__.load({
         }
         case 'turn': {
           if (d.turnSpeed === null) return none
+          const shownTurn = d.turnSpeed > 0 && d.turnSpeed < 10
+            ? d.turnSpeed.toFixed(1)
+            : String(Math.round(d.turnSpeed))
           return {
-            value: String(Math.round(d.turnSpeed)),
+            value: shownTurn,
             unit: t('unit'),
             tone: 'sky',
             icon: PATHS.turn,
-            title: metricLabel(id),
+            title: metricLabel(id) + ' · ' + t('turn.desc'),
           }
         }
         case 'live': {
@@ -796,6 +807,7 @@ window.__ModuleLoader__.load({
       const running = useSession((snapshot) => snapshot.running === true)
       const nodes = useChat((snapshot) => snapshot.legacy.nodes)
       const partial = useChat((snapshot) => snapshot.legacy.partial)
+      const turnTimings = useChat((snapshot) => snapshot.legacy.turnTimings)
       const format = useCurrency()
 
       const [layout, setLayout] = useState(loadLayout)
@@ -819,6 +831,19 @@ window.__ModuleLoader__.load({
           document.removeEventListener('keydown', onKey, true)
         }
       }, [open])
+
+      const currentTurn = partial ? partial.turn : lastAssistantTurn(nodes)
+      const turnTiming = currentTurn !== null && turnTimings ? turnTimings.get(currentTurn) : undefined
+      const settledTurnTokens = useMemo(() => {
+        if (currentTurn === null) return 0
+        let total = 0
+        for (const node of nodes) {
+          if (node.kind !== 'assistant' || node.turn !== currentTurn) continue
+          const tokens = outputTokensOf(node.usage)
+          if (tokens !== null) total += tokens
+        }
+        return total
+      }, [nodes, currentTurn])
 
       const tree = useMemo(() => taskTree(rows, sessionId, catalog), [rows, sessionId, catalog])
       const children = useMemo(() => aggregateChildren(rows, tree), [rows, tree])
@@ -857,9 +882,6 @@ window.__ModuleLoader__.load({
             : 'linear-gradient(90deg, #fb7185, #f43f5e)'
 
       const ttft = stats && stats.ttftSteps > 0 ? stats.ttftMs / stats.ttftSteps : null
-      const turnSpeed = step.speed !== null
-        ? step.speed
-        : (stats && stats.decodeMs > 0 ? stats.decodeTokens / (stats.decodeMs / 1000) : null)
 
       const treeOutput = parentOutput + children.output
       const liveRef = useRef({ chars: liveChars, ratio: 0.55, treeOutput, parentOutput })
@@ -869,11 +891,32 @@ window.__ModuleLoader__.load({
       liveRef.current.parentOutput = parentOutput
 
       const [rate5, setRate5] = useState(0)
+      const [turnRate, setTurnRate] = useState(0)
+      const turnFallback = useRef({ turn: null, at: 0 })
+      if (running && currentTurn !== null && !turnTiming) {
+        if (turnFallback.current.turn !== currentTurn) {
+          turnFallback.current = { turn: currentTurn, at: Date.now() }
+        }
+      }
+      const turnStart = turnTiming && turnTiming.startTime
+        ? turnTiming.startTime
+        : (running && turnFallback.current.turn === currentTurn ? turnFallback.current.at : null)
+      const turnRef = useRef({})
+      turnRef.current = {
+        turn: currentTurn,
+        running,
+        start: turnStart,
+        end: turnTiming && turnTiming.endTime ? turnTiming.endTime : null,
+        settled: settledTurnTokens,
+        ratio: step.charsPerToken || 0.55,
+      }
 
       useEffect(() => {
         const samples = []
         let current = 0
         let decay = null
+        let turnKey = null
+        const turnSamples = []
         let lastChars = liveRef.current.chars
         let lastTree = liveRef.current.treeOutput
         let lastParent = liveRef.current.parentOutput
@@ -909,9 +952,39 @@ window.__ModuleLoader__.load({
             current = decay.value * Math.max(0, 1 - (now - decay.at) / 5000)
           }
           setRate5(current)
+
+          const turn = turnRef.current
+          if (turn.turn !== turnKey) {
+            turnKey = turn.turn
+            turnSamples.length = 0
+          }
+          if (turn.running && turn.start) {
+            // 30-second window scoped to this turn: it rises with output and
+            // falls gradually (over half a minute) when the turn goes quiet.
+            if (deltaChars > 0) {
+              turnSamples.push({ at: now, tokens: deltaChars * (turn.ratio || 0.55) })
+            }
+            while (turnSamples.length > 0 && now - turnSamples[0].at > 30000) turnSamples.shift()
+            const elapsed = Math.max(3, (now - turn.start) / 1000)
+            const windowSec = Math.min(30, elapsed)
+            const sum = turnSamples.reduce((total, sample) => total + sample.tokens, 0)
+            setTurnRate(sum / windowSec)
+          } else if (turn.start) {
+            const end = turn.end || turn.start
+            const elapsed = Math.max(3, (end - turn.start) / 1000)
+            setTurnRate(turn.settled / elapsed)
+          }
         }, 400)
         return () => { clearInterval(id) }
       }, [])
+
+      // While a turn is running, report its live average output rate so a pause
+      // makes the reading fall instead of freezing on the previous step.
+      const turnSpeed = running
+        ? turnRate
+        : (step.speed !== null
+          ? step.speed
+          : (stats && stats.decodeMs > 0 ? stats.decodeTokens / (stats.decodeMs / 1000) : null))
 
       const hasAny = Boolean(usage || pressure || spend || stats || tree.length > 1 || nodes.length > 0)
       if (!hasAny) return null
