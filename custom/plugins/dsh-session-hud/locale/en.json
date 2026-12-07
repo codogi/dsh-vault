@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session HUD",
-    "description": "Task-level readings in the conversation header: task cost, cache hit rate, last-turn speed, live 5s speed, first-token latency and context occupancy, aggregated across subagents and subtasks.",
+    "description": "Task-level readings with 14 metrics in six configurable slots, aggregated across subagents and subtasks.",
     "detail": "docs/DETAIL.md"
   }
 }

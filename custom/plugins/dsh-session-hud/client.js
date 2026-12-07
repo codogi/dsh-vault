@@ -13,44 +13,109 @@ window.__ModuleLoader__.load({
     const STYLE_ID = 'dsh-session-hud/styles'
     const SLOT = 'conversation.session.header.utilities'
     const MAX_TREE = 64
+    const SLOT_COUNT = 6
+    const LAYOUT_KEY = 'dsh-session-hud:layout'
+    const CURRENCY_KEY = 'dsh-session-hud:currency'
+    const DEFAULT_LAYOUT = ['cost', 'cache', 'turn', 'live', 'ttft', 'context']
+    const DEFAULT_CURRENCY = { symbol: '¥', rate: 6.6706, decimals: 2 }
 
     // ── copy ────────────────────────────────────────────────────────────────
     const zh = {
       label: '会话指标',
-      cost: '本任务费用（会话 + 子智能体，估算）',
-      cache: '本任务缓存命中率',
-      cacheDetail: '缓存读取 {read} / 输入 {input}',
-      turn: '本轮解码速度',
-      live: '近 5 秒平均输出速度（会话 + 子智能体）；停止吐 token 后约 5 秒降到 0',
-      first: '首字延迟（平均）',
-      context: '上下文占用',
-      contextDetail: '已用 {used} / 窗口 {window}',
-      children: '子智能体 / 子任务',
-      childrenDetail: '{total} 个，{running} 个运行中',
-      none: '暂无数据',
+      'layout.title': '指标编排',
+      'layout.reset': '恢复默认',
+      'layout.available': '可选指标',
+      'layout.empty': '空位',
+      'layout.emptySlot': '拖入指标',
+      'layout.hint': '拖动指标卡片排序；把下方指标拖进空位或已有位置即可替换/交换；拖回下方移除。',
+      'layout.open': '指标编排',
+      'cost.label': '任务费用',
+      'cost.desc': '当前会话 + 子任务的总费用，按 cost-meter 的货币与汇率换算',
+      'cache.label': '缓存命中',
+      'cache.desc': '缓存读取 ÷（未缓存输入 + 缓存读 + 缓存写），含子任务',
+      'turn.label': '本轮速度',
+      'turn.desc': '最近一个已完成步骤的输出速度；无计时时回退为全会话解码速度',
+      'live.label': '近 5 秒速度',
+      'live.desc': '滑动 5 秒平均输出速度，含子任务增量；无输出时显示 0 t/s',
+      'ttft.label': '首字延迟',
+      'ttft.desc': '当前会话平均首字延迟（ttftMs / ttftSteps）',
+      'context.label': '上下文占用',
+      'context.desc': '下次请求占上下文窗口的百分比，带微型进度条',
+      'tokens.label': 'Token 总量',
+      'tokens.desc': '输入 + 输出 + 缓存读写的 token 总量，含子任务',
+      'turns.label': '轮次/步数',
+      'turns.desc': '本会话已完成的轮数与步骤数',
+      'llm.label': '模型耗时',
+      'llm.desc': '本会话模型调用的累计墙钟时间',
+      'tool.label': '工具耗时',
+      'tool.desc': '本会话工具调用的累计墙钟时间',
+      'calls.label': '工具调用',
+      'calls.desc': '已加载对话窗口里的工具调用数；悬停看失败数',
+      'subagents.label': '子任务',
+      'subagents.desc': '当前任务树里的子智能体/子任务数；悬停看运行中数量',
+      'contextTokens.label': '上下文用量',
+      'contextTokens.desc': '已用 / 窗口的绝对 token 数（如 68k/128k）',
+      'model.label': '模型',
+      'model.desc': '最近一次请求使用的模型 id',
+      'none': '暂无数据',
       unit: 't/s',
-      'unit.agents': '个',
+      detailCalls: '调用 {total} · 失败 {failed}',
+      detailChildren: '{total} 个子任务，{running} 个运行中',
+      detailTokens: '输入 {input} · 输出 {output} · 缓存 {cache}',
+      detailContext: '已用 {used} / 窗口 {window}',
     }
     const en = {
-      label: 'Task metrics',
-      cost: 'Task cost (session + subagents, estimated)',
-      cache: 'Task cache hit rate',
-      cacheDetail: 'cache read {read} / prompt {input}',
-      turn: 'Decode speed, last turn',
-      live: 'Output speed over the last 5s (session + subagents); decays to 0 about 5s after output stops',
-      first: 'First-token latency (average)',
-      context: 'Context occupancy',
-      contextDetail: '{used} used / {window} window',
-      children: 'Subagents / subtasks',
-      childrenDetail: '{total} total, {running} running',
-      none: 'No data yet',
+      label: 'Session metrics',
+      'layout.title': 'Arrangement',
+      'layout.reset': 'Reset',
+      'layout.available': 'Available metrics',
+      'layout.empty': 'empty',
+      'layout.emptySlot': 'drop a metric here',
+      'layout.hint': 'Drag cards to reorder; drag a metric below into a slot to replace or swap; drag back down to remove.',
+      'layout.open': 'Arrange metrics',
+      'cost.label': 'Task cost',
+      'cost.desc': 'Session + subagents, converted with the cost-meter currency and rate',
+      'cache.label': 'Cache hit',
+      'cache.desc': 'cache read / prompt input, subagents included',
+      'turn.label': 'Last turn speed',
+      'turn.desc': 'Decode speed of the last settled step; falls back to the session rate',
+      'live.label': 'Live 5s speed',
+      'live.desc': 'Sliding 5s average including subagent deltas; 0 t/s when idle',
+      'ttft.label': 'First token',
+      'ttft.desc': 'Average first-token latency of this session',
+      'context.label': 'Context',
+      'context.desc': 'Share of the context window the next request would use',
+      'tokens.label': 'Tokens',
+      'tokens.desc': 'Input + output + cache tokens, subagents included',
+      'turns.label': 'Turns/steps',
+      'turns.desc': 'Closed turns and steps of this session',
+      'llm.label': 'Model time',
+      'llm.desc': 'Accumulated model wall time of this session',
+      'tool.label': 'Tool time',
+      'tool.desc': 'Accumulated tool wall time of this session',
+      'calls.label': 'Tool calls',
+      'calls.desc': 'Calls in the loaded window; hover for failures',
+      'subagents.label': 'Subtasks',
+      'subagents.desc': 'Subagents in this task tree; hover for the running count',
+      'contextTokens.label': 'Context tokens',
+      'contextTokens.desc': 'Used / window in absolute tokens',
+      'model.label': 'Model',
+      'model.desc': 'Model id of the latest request',
+      'none': 'No data',
       unit: 't/s',
-      'unit.agents': '',
+      detailCalls: '{total} calls · {failed} failed',
+      detailChildren: '{total} subagents, {running} running',
+      detailTokens: 'in {input} · out {output} · cache {cache}',
+      detailContext: '{used} used / {window} window',
     }
 
-    /** Bound by apply(); components read it through `t`. */
     let translate = (key) => key
     const t = (key) => translate(key)
+    const fill = (key, vars) => {
+      let text = t(key)
+      for (const [name, value] of Object.entries(vars)) text = text.split('{' + name + '}').join(String(value))
+      return text
+    }
 
     // ── formatting ──────────────────────────────────────────────────────────
     function compact(n) {
@@ -73,12 +138,41 @@ window.__ModuleLoader__.load({
       return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm'
     }
 
-    // The `costUsage` projection is denominated in the cost-meter pricing
-    // currency (USD); the display symbol, rate and precision come from that
-    // plugin's live config once it is reachable.
-    const CURRENCY_KEY = 'dsh-session-hud:currency'
-    const DEFAULT_CURRENCY = { symbol: '¥', rate: 6.6706, decimals: 2 }
+    function amount(value, format) {
+      if (!Number.isFinite(value) || value <= 0) return '0'
+      const converted = value * (Number.isFinite(format.rate) ? format.rate : 1)
+      if (converted >= 100) return converted.toFixed(0)
+      if (converted >= 1) return converted.toFixed(2)
+      if (converted >= 0.01) return converted.toFixed(3)
+      return converted.toFixed(4)
+    }
 
+    function outputTokensOf(usage) {
+      if (typeof usage !== 'object' || usage === null) return null
+      const value = usage.outputTokens
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+    }
+
+    function textLengthOf(blocks) {
+      if (!Array.isArray(blocks)) return 0
+      let total = 0
+      for (const block of blocks) {
+        if (block && typeof block.text === 'string') total += block.text.length
+      }
+      return total
+    }
+
+    function useOptional(useProjection, key) {
+      try {
+        return useProjection(key)
+      } catch {
+        return undefined
+      }
+    }
+
+    const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+
+    // ── currency ────────────────────────────────────────────────────────────
     function storedCurrency() {
       try {
         const raw = window.localStorage.getItem(CURRENCY_KEY)
@@ -109,47 +203,7 @@ window.__ModuleLoader__.load({
       return currency
     }
 
-    function amount(value, format) {
-      if (!Number.isFinite(value) || value <= 0) return '0'
-      const converted = value * (Number.isFinite(format.rate) ? format.rate : 1)
-      if (converted >= 100) return converted.toFixed(0)
-      if (converted >= 1) return converted.toFixed(2)
-      if (converted >= 0.01) return converted.toFixed(3)
-      return converted.toFixed(4)
-    }
-
-    function outputTokensOf(usage) {
-      if (typeof usage !== 'object' || usage === null) return null
-      const value = usage.outputTokens
-      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-    }
-
-    function textLengthOf(blocks) {
-      if (!Array.isArray(blocks)) return 0
-      let total = 0
-      for (const block of blocks) {
-        if (block && typeof block.text === 'string') total += block.text.length
-      }
-      return total
-    }
-
-    /** Read a projection key that a third-party unit may not have registered. */
-    function useOptional(useProjection, key) {
-      try {
-        return useProjection(key)
-      } catch {
-        return undefined
-      }
-    }
-
-    const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-
     // ── task tree ───────────────────────────────────────────────────────────
-    /**
-     * Walk the direct-child catalog of this session and its descendants.
-     * `subagentCatalog` is a projection on each parent, so a Session row's
-     * summary values already carry the direct children of that row.
-     */
     function taskTree(byId, rootId, rootCatalog) {
       const ids = []
       const seen = new Set()
@@ -174,7 +228,6 @@ window.__ModuleLoader__.load({
       return ids
     }
 
-    /** Sum the descendants' token and cost summaries plus their running count. */
     function aggregateChildren(byId, ids) {
       let cost = 0
       let input = 0
@@ -182,7 +235,6 @@ window.__ModuleLoader__.load({
       let cacheWrite = 0
       let output = 0
       let running = 0
-      let known = 0
 
       for (let index = 1; index < ids.length; index += 1) {
         const row = byId ? byId[ids[index]] : undefined
@@ -195,15 +247,13 @@ window.__ModuleLoader__.load({
           cacheRead += num(usage.cacheReadTokens)
           cacheWrite += num(usage.cacheWriteTokens)
           output += num(usage.outputTokens)
-          known += 1
         }
         const spend = values.costUsage
         if (spend) cost += num(spend.cost)
       }
-      return { cost, input, cacheRead, cacheWrite, output, running, known }
+      return { cost, input, cacheRead, cacheWrite, output, running }
     }
 
-    /** Read the last settled assistant step: speed and a chars-per-token ratio. */
     function lastStep(nodes) {
       for (let index = nodes.length - 1; index >= 0; index -= 1) {
         const node = nodes[index]
@@ -216,11 +266,31 @@ window.__ModuleLoader__.load({
           return {
             speed: decodeMs > 0 ? tokens / (decodeMs / 1000) : null,
             charsPerToken: tokens > 0 && chars > 0 ? chars / tokens : null,
+            model: node.providerMetadata && node.providerMetadata.model
+              ? String(node.providerMetadata.model)
+              : null,
           }
         }
-        return { speed: null, charsPerToken: tokens > 0 && chars > 0 ? chars / tokens : null }
+        return {
+          speed: null,
+          charsPerToken: tokens > 0 && chars > 0 ? chars / tokens : null,
+          model: node.providerMetadata && node.providerMetadata.model
+            ? String(node.providerMetadata.model)
+            : null,
+        }
       }
-      return { speed: null, charsPerToken: null }
+      return { speed: null, charsPerToken: null, model: null }
+    }
+
+    function toolCounts(nodes) {
+      let calls = 0
+      let errors = 0
+      for (const node of nodes) {
+        if (node.kind !== 'tool-result') continue
+        calls += 1
+        if (node.isError) errors += 1
+      }
+      return { calls, errors }
     }
 
     // ── atoms ───────────────────────────────────────────────────────────────
@@ -255,11 +325,18 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 4.9, cy: 2.9, r: 1.1, ...stroke }),
         h('circle', { cx: 10.8, cy: 4, r: 1.1, ...stroke }),
         h('circle', { cx: 10.8, cy: 12.4, r: 1.1, ...stroke })),
+      tokens: h('path', { d: 'M5.5 2.5 4 13.5M11 2.5 9.5 13.5M2.5 6h11M2 10h11', ...stroke }),
+      layers: h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h6', ...stroke }),
+      wrench: h('path', { d: 'M10.6 2.6a3 3 0 0 0-3.9 3.9L2.8 10.4a1.3 1.3 0 0 0 1.9 1.9l3.9-3.9a3 3 0 0 0 3.9-3.9l-1.8 1.8-1.9-.3-.3-1.9 2.1-1.5Z', ...stroke }),
+      cube: h(React.Fragment, null,
+        h('path', { d: 'M8 2.2 13 5v6L8 13.8 3 11V5l5-2.8Z', ...stroke }),
+        h('path', { d: 'M3 5l5 2.8L13 5M8 7.8v6', ...stroke })),
+      chevron: h('path', { d: 'm6.2 4 4 4-4 4', ...stroke }),
     }
 
-    function Glyph({ path, className }) {
+    function Glyph({ path }) {
       return h('svg', {
-        className: 'dsh-hud-i' + (className ? ' ' + className : ''),
+        className: 'dsh-hud-i',
         width: 12,
         height: 12,
         viewBox: '0 0 16 16',
@@ -268,7 +345,7 @@ window.__ModuleLoader__.load({
       }, path)
     }
 
-    function Metric({ tone, path, value, unit, unitStrong, title, aria, pulse, children }) {
+    function Metric({ tone, path, value, unit, unitStrong, title, aria, extra, pulse }) {
       return h('span', {
         className: 'dsh-hud-metric',
         'data-tone': tone,
@@ -276,16 +353,385 @@ window.__ModuleLoader__.load({
         'aria-label': aria || title,
         role: 'img',
       },
-        h(Glyph, { path, className: pulse ? 'dsh-hud-pulse' : undefined }),
+        h(Glyph, { path }),
         h('span', { className: 'dsh-hud-v' }, value),
         unit ? h('span', { className: 'dsh-hud-u' + (unitStrong ? ' dsh-hud-ccy' : '') }, unit) : null,
-        children)
+        extra || null,
+        pulse ? h('span', { className: 'dsh-hud-live-dot', 'aria-hidden': 'true' }) : null)
     }
 
     function Meter({ percent, level }) {
       const value = Math.max(0, Math.min(100, percent))
       return h('span', { className: 'dsh-hud-bar', 'aria-hidden': 'true' },
         h('i', { style: { width: value + '%', background: level } }))
+    }
+
+    // ── metric catalog ──────────────────────────────────────────────────────
+    const METRIC_IDS = [
+      'cost', 'cache', 'turn', 'live', 'ttft', 'context',
+      'tokens', 'turns', 'llm', 'tool', 'calls', 'subagents', 'contextTokens', 'model',
+    ]
+
+    function metricLabel(id) {
+      return t(id + '.label')
+    }
+
+    function readMetric(id, d) {
+      const none = { value: '–', unit: null, title: metricLabel(id) + ' · ' + t('none') }
+      switch (id) {
+        case 'cost': {
+          if (d.totalCost <= 0) return none
+          const formatted = amount(d.totalCost, d.currency)
+          return {
+            value: formatted,
+            unit: d.currency.symbol,
+            unitStrong: true,
+            tone: 'gold',
+            icon: PATHS.coin,
+            title: metricLabel(id) + ' · ' + d.currency.symbol + formatted
+              + (d.currency.symbol === '$' ? '' : ' (≈$' + d.totalCost.toFixed(2) + ')')
+              + (d.childCount > 0 ? ' · ' + fill('detailChildren', { total: d.childCount, running: d.childRunning }) : ''),
+          }
+        }
+        case 'cache': {
+          if (d.cacheHit === null) return none
+          return {
+            value: d.cacheHit + '%',
+            tone: 'teal',
+            icon: PATHS.cache,
+            title: metricLabel(id) + ' · ' + fill('detailTokens', {
+              input: compact(d.billedInput),
+              output: compact(d.outputTokens),
+              cache: compact(d.cacheRead),
+            }),
+          }
+        }
+        case 'turn': {
+          if (d.turnSpeed === null) return none
+          return {
+            value: String(Math.round(d.turnSpeed)),
+            unit: t('unit'),
+            tone: 'sky',
+            icon: PATHS.turn,
+            title: metricLabel(id),
+          }
+        }
+        case 'live': {
+          return {
+            value: String(Math.round(d.rate5)),
+            unit: t('unit'),
+            tone: 'orange',
+            icon: PATHS.live,
+            pulse: d.taskRunning,
+            title: metricLabel(id),
+          }
+        }
+        case 'ttft': {
+          if (d.ttft === null) return none
+          return {
+            value: duration(d.ttft),
+            tone: 'violet',
+            icon: PATHS.first,
+            title: metricLabel(id),
+          }
+        }
+        case 'context': {
+          if (d.contextPercent === null) return none
+          return {
+            value: d.contextPercent + '%',
+            tone: 'gauge',
+            icon: PATHS.context,
+            title: metricLabel(id) + ' · ' + fill('detailContext', {
+              used: compact(d.usedTokens),
+              window: compact(d.windowTokens),
+            }),
+            extra: h(Meter, { percent: d.contextPercent, level: d.contextLevel }),
+          }
+        }
+        case 'tokens': {
+          if (d.totalTokens <= 0) return none
+          return {
+            value: compact(d.totalTokens),
+            tone: 'teal',
+            icon: PATHS.tokens,
+            title: metricLabel(id) + ' · ' + fill('detailTokens', {
+              input: compact(d.inputTokens),
+              output: compact(d.outputTokens),
+              cache: compact(d.cacheRead + d.cacheWrite),
+            }),
+          }
+        }
+        case 'turns': {
+          if (!d.stats) return none
+          return {
+            value: d.stats.turns + ' / ' + d.stats.steps,
+            tone: 'sky',
+            icon: PATHS.layers,
+            title: metricLabel(id) + ' · ' + d.stats.turns + ' ' + t('unit.turnWord') + ' / ' + d.stats.steps + ' ' + t('unit.stepWord'),
+          }
+        }
+        case 'llm': {
+          if (!d.stats || d.stats.llmMs <= 0) return none
+          return {
+            value: duration(d.stats.llmMs),
+            tone: 'violet',
+            icon: PATHS.turn,
+            title: metricLabel(id),
+          }
+        }
+        case 'tool': {
+          if (!d.stats || d.stats.toolMs <= 0) return none
+          return {
+            value: duration(d.stats.toolMs),
+            tone: 'gold',
+            icon: PATHS.wrench,
+            title: metricLabel(id),
+          }
+        }
+        case 'calls': {
+          if (d.calls <= 0) return none
+          return {
+            value: String(d.calls),
+            unit: '×',
+            tone: d.errors > 0 ? 'pink' : 'slate',
+            icon: PATHS.wrench,
+            title: metricLabel(id) + ' · ' + fill('detailCalls', { total: d.calls, failed: d.errors }),
+          }
+        }
+        case 'subagents': {
+          if (d.childCount <= 0) return none
+          return {
+            value: String(d.childCount),
+            unit: d.childRunning > 0 ? String(d.childRunning) : null,
+            tone: 'pink',
+            icon: PATHS.branch,
+            pulse: d.childRunning > 0,
+            title: metricLabel(id) + ' · ' + fill('detailChildren', { total: d.childCount, running: d.childRunning }),
+          }
+        }
+        case 'contextTokens': {
+          if (d.windowTokens <= 0) return none
+          return {
+            value: compact(d.usedTokens) + '/' + compact(d.windowTokens),
+            tone: 'gauge',
+            icon: PATHS.context,
+            title: metricLabel(id) + ' · ' + fill('detailContext', {
+              used: compact(d.usedTokens),
+              window: compact(d.windowTokens),
+            }),
+          }
+        }
+        case 'model': {
+          if (!d.model) return none
+          const short = d.model.length > 14 ? d.model.slice(0, 13) + '…' : d.model
+          return {
+            value: short,
+            tone: 'slate',
+            icon: PATHS.cube,
+            title: metricLabel(id) + ' · ' + d.model,
+          }
+        }
+        default:
+          return null
+      }
+    }
+
+    // ── layout ──────────────────────────────────────────────────────────────
+    function normalizeLayout(input) {
+      const known = new Set(METRIC_IDS)
+      const seen = new Set()
+      const out = []
+      for (let index = 0; index < SLOT_COUNT; index += 1) {
+        const id = Array.isArray(input) ? input[index] : undefined
+        if (typeof id === 'string' && known.has(id) && !seen.has(id)) {
+          seen.add(id)
+          out.push(id)
+        } else {
+          out.push('')
+        }
+      }
+      return out
+    }
+
+    function loadLayout() {
+      try {
+        const raw = window.localStorage.getItem(LAYOUT_KEY)
+        if (!raw) return DEFAULT_LAYOUT.slice()
+        const parsed = JSON.parse(raw)
+        const normalized = normalizeLayout(parsed)
+        return normalized.some(Boolean) ? normalized : DEFAULT_LAYOUT.slice()
+      } catch {
+        return DEFAULT_LAYOUT.slice()
+      }
+    }
+
+    function saveLayout(layout) {
+      try {
+        window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+      } catch { /* storage unavailable */ }
+    }
+
+    // ── drawer ──────────────────────────────────────────────────────────────
+    function chipOf(id, data, key, title) {
+      const reading = readMetric(id, data)
+      if (!reading) return null
+      const label = title || reading.title
+      return h(Metric, {
+        key,
+        tone: reading.tone || 'slate',
+        path: reading.icon,
+        value: reading.value,
+        unit: reading.unit,
+        unitStrong: reading.unitStrong,
+        title: label,
+        aria: label,
+        extra: reading.extra,
+        pulse: reading.pulse,
+      })
+    }
+
+    function Drawer({ layout, onChange, onReset, data }) {
+      const dragRef = useRef(null)
+      const [dragging, setDragging] = useState(null)
+      const [over, setOver] = useState(null)
+
+      const settle = () => {
+        dragRef.current = null
+        setDragging(null)
+        setOver(null)
+      }
+
+      const startSlot = (event, index) => {
+        dragRef.current = { kind: 'slot', index }
+        setDragging({ kind: 'slot', index })
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', String(index))
+        } catch { /* ignore */ }
+      }
+
+      const startAvailable = (event, id) => {
+        dragRef.current = { kind: 'available', id }
+        setDragging({ kind: 'available', id })
+        try {
+          event.dataTransfer.effectAllowed = 'copyMove'
+          event.dataTransfer.setData('text/plain', id)
+        } catch { /* ignore */ }
+      }
+
+      const dragOverSlot = (event, index) => {
+        if (!dragRef.current) return
+        event.preventDefault()
+        try { event.dataTransfer.dropEffect = 'move' } catch { /* ignore */ }
+        if (!over || over.kind !== 'slot' || over.index !== index) setOver({ kind: 'slot', index })
+      }
+
+      const dropSlot = (event, index) => {
+        event.preventDefault()
+        const from = dragRef.current
+        const next = layout.slice()
+        settle()
+        if (!from) return
+        if (from.kind === 'slot') {
+          if (from.index === index) return
+          const moving = next[from.index]
+          next[from.index] = next[index]
+          next[index] = moving
+        } else {
+          const id = from.id
+          const existing = next.indexOf(id)
+          if (existing >= 0 && existing !== index) next[existing] = next[index]
+          next[index] = id
+        }
+        onChange(next)
+      }
+
+      const dragOverAvailable = (event) => {
+        if (!dragRef.current || dragRef.current.kind !== 'slot') return
+        event.preventDefault()
+        try { event.dataTransfer.dropEffect = 'move' } catch { /* ignore */ }
+        if (!over || over.kind !== 'available') setOver({ kind: 'available' })
+      }
+
+      const dropAvailable = (event) => {
+        event.preventDefault()
+        const from = dragRef.current
+        settle()
+        if (!from || from.kind !== 'slot') return
+        const next = layout.slice()
+        next[from.index] = ''
+        onChange(next)
+      }
+
+      const addFirst = (id) => {
+        const index = layout.indexOf('')
+        if (index < 0) return
+        const next = layout.slice()
+        next[index] = id
+        onChange(next)
+      }
+
+      const clearSlot = (index) => {
+        const next = layout.slice()
+        next[index] = ''
+        onChange(next)
+      }
+
+      const used = new Set(layout.filter(Boolean))
+      const available = METRIC_IDS.filter((id) => !used.has(id))
+
+      return h('div', { className: 'dsh-hud-drawer', role: 'dialog', 'aria-label': t('layout.title') },
+        h('div', { className: 'dsh-hud-drawer-head' },
+          h('span', { className: 'dsh-hud-drawer-title' }, t('layout.title')),
+          h('button', { type: 'button', className: 'dsh-hud-link', onClick: onReset }, t('layout.reset'))),
+        h('p', { className: 'dsh-hud-drawer-hint' }, t('layout.hint')),
+
+        h('div', { className: 'dsh-hud-slotgrid' },
+          layout.map((id, index) => h('div', {
+            key: index,
+            className: 'dsh-hud-slot',
+            draggable: Boolean(id),
+            'data-filled': id ? '1' : undefined,
+            'data-drag': dragging && dragging.kind === 'slot' && dragging.index === index ? '1' : undefined,
+            'data-over': over && over.kind === 'slot' && over.index === index ? '1' : undefined,
+            onDragStart: (event) => startSlot(event, index),
+            onDragEnd: settle,
+            onDragOver: (event) => dragOverSlot(event, index),
+            onDrop: (event) => dropSlot(event, index),
+          },
+            h('span', { className: 'dsh-hud-slot-no' }, String(index + 1)),
+            id
+              ? h('span', { className: 'dsh-hud-slot-chip' }, chipOf(id, data, 'chip', metricLabel(id) + ' · ' + t(id + '.desc')))
+              : h('span', { className: 'dsh-hud-slot-empty' }, t('layout.emptySlot')),
+            id
+              ? h('button', {
+                type: 'button',
+                className: 'dsh-hud-slot-clear',
+                'aria-label': t('layout.empty'),
+                title: t('layout.empty'),
+                onClick: (event) => { event.stopPropagation(); clearSlot(index) },
+              }, '×')
+              : null))),
+
+        h('div', { className: 'dsh-hud-avail-head' },
+          h('span', { className: 'dsh-hud-catalog-title' }, t('layout.available'))),
+        h('div', {
+          className: 'dsh-hud-avail',
+          'data-over': over && over.kind === 'available' ? '1' : undefined,
+          onDragOver: dragOverAvailable,
+          onDrop: dropAvailable,
+        },
+          available.map((metric) => h('div', {
+            key: metric,
+            className: 'dsh-hud-avail-chip',
+            draggable: true,
+            title: t(metric + '.desc'),
+            'data-drag': dragging && dragging.kind === 'available' && dragging.id === metric ? '1' : undefined,
+            onDragStart: (event) => startAvailable(event, metric),
+            onDragEnd: settle,
+            onClick: () => addFirst(metric),
+          }, chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc'))))),
+      )
     }
 
     // ── the strip ───────────────────────────────────────────────────────────
@@ -301,27 +747,55 @@ window.__ModuleLoader__.load({
       const pressure = useOptional(useProjection, 'contextPressure')
       const spend = useOptional(useProjection, 'costUsage')
       const catalog = useOptional(useProjection, 'subagentCatalog')
-      const format = useCurrency()
 
       const rows = useSessions((snapshot) => snapshot.byId)
       const running = useSession((snapshot) => snapshot.running === true)
       const nodes = useChat((snapshot) => snapshot.legacy.nodes)
       const partial = useChat((snapshot) => snapshot.legacy.partial)
+      const format = useCurrency()
+
+      const [layout, setLayout] = useState(loadLayout)
+      const [open, setOpen] = useState(false)
+      const rootRef = useRef(null)
+
+      useEffect(() => {
+        if (!open) return undefined
+        const onDown = (event) => {
+          const root = rootRef.current
+          if (root && event.target instanceof Node && root.contains(event.target)) return
+          setOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape') setOpen(false)
+        }
+        document.addEventListener('pointerdown', onDown, true)
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('pointerdown', onDown, true)
+          document.removeEventListener('keydown', onKey, true)
+        }
+      }, [open])
 
       const tree = useMemo(() => taskTree(rows, sessionId, catalog), [rows, sessionId, catalog])
       const children = useMemo(() => aggregateChildren(rows, tree), [rows, tree])
       const childCount = Math.max(0, tree.length - 1)
       const taskRunning = running || children.running > 0
-
+      const counts = useMemo(() => toolCounts(nodes), [nodes])
       const step = useMemo(() => lastStep(nodes), [nodes])
       const liveChars = useMemo(() => (partial ? textLengthOf(partial.blocks) : 0), [partial])
 
-      const totalCost = (spend ? num(spend.cost) : 0) + children.cost
-      const billedInput = (usage
-        ? num(usage.uncachedInputTokens) + num(usage.cacheReadTokens) + num(usage.cacheWriteTokens)
-        : 0) + children.input + children.cacheRead + children.cacheWrite
-      const cacheRead = (usage ? num(usage.cacheReadTokens) : 0) + children.cacheRead
+      const parentInput = usage ? num(usage.uncachedInputTokens) : 0
+      const parentCacheRead = usage ? num(usage.cacheReadTokens) : 0
+      const parentCacheWrite = usage ? num(usage.cacheWriteTokens) : 0
+      const parentOutput = usage ? num(usage.outputTokens) : 0
+      const inputTokens = parentInput + children.input
+      const cacheRead = parentCacheRead + children.cacheRead
+      const cacheWrite = parentCacheWrite + children.cacheWrite
+      const outputTokens = parentOutput + children.output
+      const billedInput = inputTokens + cacheRead + cacheWrite
       const cacheHit = billedInput > 0 ? Math.round((cacheRead / billedInput) * 100) : null
+      const totalTokens = billedInput + outputTokens
+      const totalCost = (spend ? num(spend.cost) : 0) + children.cost
 
       const windowTokens = pressure && pressure.contextWindow > 0 ? pressure.contextWindow : 0
       const usedTokens = pressure
@@ -330,31 +804,28 @@ window.__ModuleLoader__.load({
       const contextPercent = windowTokens > 0 && typeof usedTokens === 'number'
         ? Math.min(100, Math.round((usedTokens / windowTokens) * 100))
         : null
+      const contextLevel = contextPercent === null
+        ? 'var(--dsw-alias-state-idle-primary, #94a3b8)'
+        : contextPercent < 60
+          ? 'linear-gradient(90deg, #34d399, #2dd4bf)'
+          : contextPercent < 85
+            ? 'linear-gradient(90deg, #fbbf24, #fb923c)'
+            : 'linear-gradient(90deg, #fb7185, #f43f5e)'
 
       const ttft = stats && stats.ttftSteps > 0 ? stats.ttftMs / stats.ttftSteps : null
       const turnSpeed = step.speed !== null
         ? step.speed
         : (stats && stats.decodeMs > 0 ? stats.decodeTokens / (stats.decodeMs / 1000) : null)
 
-      const parentOutput = usage ? num(usage.outputTokens) : 0
       const treeOutput = parentOutput + children.output
-
-      // Live sampling state: the parent's stream is fine-grained (chars), the
-      // children only report usage when a step settles, so their token delta
-      // is added as a coarse contribution.
       const liveRef = useRef({ chars: liveChars, ratio: 0.55, treeOutput, parentOutput })
       liveRef.current.chars = liveChars
       liveRef.current.ratio = step.charsPerToken || 0.55
       liveRef.current.treeOutput = treeOutput
       liveRef.current.parentOutput = parentOutput
-      liveRef.current.taskRunning = taskRunning
 
       const [rate5, setRate5] = useState(0)
 
-      // Sliding 5-second window: each tick records the tokens produced since
-      // the previous tick, drops samples older than 5s, and divides the window
-      // sum by 5. Output that stops (thinking, tool calls, a child that is
-      // still spinning) therefore tapers to zero instead of snapping to a dash.
       useEffect(() => {
         const samples = []
         let lastChars = liveRef.current.chars
@@ -368,23 +839,20 @@ window.__ModuleLoader__.load({
           const tree = liveRef.current.treeOutput
           const parent = liveRef.current.parentOutput
           const deltaChars = chars - lastChars
-          const deltaParentTokens = parent - lastParent
-          const deltaChildTokens = Math.max(0, (tree - lastTree) - deltaParentTokens)
+          const deltaParent = parent - lastParent
+          const deltaChild = Math.max(0, (tree - lastTree) - deltaParent)
           lastChars = chars
           lastTree = tree
           lastParent = parent
           lastAt = now
-
           if (seconds > 0) {
             const parentTokens = deltaChars > 0 ? deltaChars * (liveRef.current.ratio || 0.55) : 0
-            const tokens = parentTokens + deltaChildTokens
+            const tokens = parentTokens + deltaChild
             if (tokens > 0) samples.push({ at: now, tokens })
           }
           while (samples.length > 0 && now - samples[0].at > 5000) samples.shift()
           const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0)
           const next = samples.length > 0 ? windowTokens / 5 : 0
-          // Never fall back to a dash: a number that decays to 0 reads as
-          // "no output right now", while 0/- alternation flickers.
           setRate5((previous) => previous * 0.45 + next * 0.55)
         }, 400)
         return () => { clearInterval(id) }
@@ -393,101 +861,70 @@ window.__ModuleLoader__.load({
       const hasAny = Boolean(usage || pressure || spend || stats || tree.length > 1 || nodes.length > 0)
       if (!hasAny) return null
 
-      const spendValue = totalCost > 0 ? amount(totalCost, format) : null
-      const contextLevel = contextPercent === null
-        ? 'var(--dsw-alias-state-idle-primary, #94a3b8)'
-        : contextPercent < 60
-          ? 'linear-gradient(90deg, #34d399, #2dd4bf)'
-          : contextPercent < 85
-            ? 'linear-gradient(90deg, #fbbf24, #fb923c)'
-            : 'linear-gradient(90deg, #fb7185, #f43f5e)'
+      const data = {
+        currency: format,
+        totalCost,
+        cacheHit,
+        cacheRead,
+        cacheWrite,
+        billedInput,
+        inputTokens,
+        outputTokens,
+        totalTokens,
+        turnSpeed,
+        rate5,
+        ttft,
+        contextPercent,
+        contextLevel,
+        usedTokens,
+        windowTokens,
+        stats,
+        calls: counts.calls,
+        errors: counts.errors,
+        childCount,
+        childRunning: children.running,
+        taskRunning,
+        model: step.model,
+      }
 
-      const costTitle = [
-        t('cost'),
-        childCount > 0 ? t('childrenDetail').split('{total}').join(childCount).split('{running}').join(children.running) : null,
-      ].filter(Boolean).join(' · ')
+      const applyLayout = (next) => {
+        const normalized = normalizeLayout(next)
+        setLayout(normalized)
+        saveLayout(normalized)
+      }
+
+      const reset = () => {
+        const next = DEFAULT_LAYOUT.slice()
+        setLayout(next)
+        saveLayout(next)
+      }
 
       return h('div', {
         className: 'dsh-hud',
+        ref: rootRef,
         role: 'group',
         'aria-label': t('label'),
         'data-running': taskRunning ? '1' : undefined,
       },
-        h(Metric, {
-          tone: 'gold',
-          path: PATHS.coin,
-          value: spendValue === null ? '–' : spendValue,
-          unit: spendValue === null ? null : format.symbol,
-          unitStrong: true,
-          title: costTitle + (spendValue === null
-            ? ''
-            : ' · ' + format.symbol + spendValue + (format.symbol === '$' ? '' : ' (≈$' + totalCost.toFixed(2) + ')')),
-          aria: t('cost') + ': ' + (spendValue === null ? t('none') : format.symbol + spendValue),
-        }),
+        layout.map((id, index) => (id ? chipOf(id, data, index + ':' + id) : null)),
 
-        h(Metric, {
-          tone: 'teal',
-          path: PATHS.cache,
-          value: cacheHit === null ? '–' : cacheHit + '%',
-          title: cacheHit === null
-            ? t('cache') + ' · ' + t('none')
-            : t('cacheDetail').split('{read}').join(compact(cacheRead)).split('{input}').join(compact(billedInput)),
-          aria: t('cache') + ': ' + (cacheHit === null ? t('none') : cacheHit + '%'),
-        }),
+        h('button', {
+          type: 'button',
+          className: 'dsh-hud-more',
+          'aria-expanded': open,
+          'aria-label': t('layout.open'),
+          title: t('layout.open'),
+          onClick: () => setOpen((value) => !value),
+        }, h('svg', { className: 'dsh-hud-more-chev', width: 10, height: 10, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+          PATHS.chevron)),
 
-        h(Metric, {
-          tone: 'sky',
-          path: PATHS.turn,
-          value: turnSpeed === null ? '–' : String(Math.round(turnSpeed)),
-          unit: turnSpeed === null ? null : t('unit'),
-          title: t('turn'),
-          aria: t('turn') + ': ' + (turnSpeed === null ? t('none') : Math.round(turnSpeed) + ' ' + t('unit')),
-        }),
-
-        h(Metric, {
-          tone: 'orange',
-          path: PATHS.live,
-          value: String(Math.round(rate5)),
-          unit: t('unit'),
-          pulse: taskRunning,
-          title: t('live'),
-          aria: t('live') + ': ' + Math.round(rate5) + ' ' + t('unit'),
-        }),
-
-        h(Metric, {
-          tone: 'violet',
-          path: PATHS.first,
-          value: ttft === null ? '–' : duration(ttft),
-          title: t('first'),
-          aria: t('first') + ': ' + (ttft === null ? t('none') : duration(ttft)),
-        }),
-
-        childCount > 0 && h(Metric, {
-          tone: 'pink',
-          path: PATHS.branch,
-          value: String(childCount),
-          unit: children.running > 0 ? String(children.running) : null,
-          pulse: children.running > 0,
-          title: t('childrenDetail').split('{total}').join(childCount).split('{running}').join(children.running),
-          aria: t('children') + ': ' + t('childrenDetail').split('{total}').join(childCount).split('{running}').join(children.running),
-        }),
-
-        h(Metric, {
-          tone: 'gauge',
-          path: PATHS.context,
-          value: contextPercent === null ? '–' : contextPercent + '%',
-          title: contextPercent === null
-            ? t('context') + ' · ' + t('none')
-            : t('contextDetail').split('{used}').join(compact(usedTokens)).split('{window}').join(compact(windowTokens)),
-          aria: t('context') + ': ' + (contextPercent === null ? t('none') : contextPercent + '%'),
-        },
-          contextPercent !== null && h(Meter, { percent: contextPercent, level: contextLevel })),
+        open && h(Drawer, { layout, onChange: applyLayout, onReset: reset, data }),
       )
     }
 
     // ── styles ──────────────────────────────────────────────────────────────
     const CSS = [
-      '.dsh-hud{display:inline-flex;align-items:center;gap:2px;min-width:0;margin-left:6px;padding-left:10px;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);font:11px/1 inherit;letter-spacing:.01em;color:var(--dsw-alias-label-secondary,#9aa7b8)}',
+      '.dsh-hud{position:relative;display:inline-flex;align-items:center;gap:2px;min-width:0;margin-left:6px;padding-left:10px;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);font:11px/1 inherit;letter-spacing:.01em;color:var(--dsw-alias-label-secondary,#9aa7b8)}',
       '.dsh-hud-metric{display:inline-flex;align-items:center;gap:4px;flex:none;height:22px;padding:0 6px;border-radius:6px;white-space:nowrap;transition:background .15s ease}',
       '.dsh-hud-metric:hover{background:color-mix(in srgb,var(--hud-accent,#8b9bb4) 13%,transparent)}',
       '.dsh-hud-metric[data-tone="gold"]{--hud-accent:#facc15}',
@@ -497,15 +934,48 @@ window.__ModuleLoader__.load({
       '.dsh-hud-metric[data-tone="violet"]{--hud-accent:#a78bfa}',
       '.dsh-hud-metric[data-tone="pink"]{--hud-accent:#f472b6}',
       '.dsh-hud-metric[data-tone="gauge"]{--hud-accent:#60a5fa}',
+      '.dsh-hud-metric[data-tone="slate"]{--hud-accent:#94a3b8}',
       '.dsh-hud-i{display:block;flex:none;color:var(--hud-accent,var(--dsw-alias-label-secondary,#9aa7b8));opacity:.95}',
-      '.dsh-hud-v{color:var(--dsw-alias-label-primary,#f2f2f2);font-weight:600;font-variant-numeric:tabular-nums;font-size:11.5px}',
+      '.dsh-hud-v{color:var(--dsw-alias-label-primary,#f2f2f2);font-weight:600;font-variant-numeric:tabular-nums;font-size:11.5px;max-width:150px;overflow:hidden;text-overflow:ellipsis}',
       '.dsh-hud-u{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.55;font-size:9.5px;font-weight:500;margin-left:-1px}',
       '.dsh-hud-ccy{opacity:.85;font-size:10.5px;font-weight:600;color:var(--hud-accent,#facc15)}',
       '.dsh-hud-bar{position:relative;display:block;width:20px;height:3px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 22%,transparent);flex:none;margin-left:2px}',
       '.dsh-hud-bar>i{display:block;height:100%;border-radius:2px;transition:width .3s ease}',
-      '.dsh-hud[data-running="1"] .dsh-hud-pulse{animation:dsh-hud-pulse 1.5s ease-in-out infinite}',
+      '.dsh-hud-live-dot{width:4px;height:4px;border-radius:50%;background:var(--hud-accent,#fb923c);margin-left:1px;animation:dsh-hud-pulse 1.5s ease-in-out infinite}',
+      '.dsh-hud-more{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;margin-left:2px;padding:0;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.7;cursor:pointer}',
+      '.dsh-hud-more:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent)}',
+      '.dsh-hud-more:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6dbf8c);outline-offset:2px}',
+      '.dsh-hud-more[aria-expanded="true"]{opacity:1;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent)}',
+      '.dsh-hud-more[aria-expanded="true"] .dsh-hud-more-chev{transform:rotate(90deg)}',
+      '.dsh-hud-drawer{position:absolute;top:calc(100% + 6px);right:0;width:380px;max-height:min(74vh,580px);overflow:auto;padding:12px 14px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,#3a3a3a);background:var(--dsw-alias-bg-overlay,#151515);box-shadow:0 16px 44px rgba(0,0,0,.45);font:11px/1.5 inherit;color:var(--dsw-alias-label-secondary,#9aa7b8);z-index:80;cursor:default}',
+      '.dsh-hud-drawer-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}',
+      '.dsh-hud-drawer-title{color:var(--dsw-alias-label-primary,#f2f2f2);font-size:12px;font-weight:600}',
+      '.dsh-hud-link{margin-left:auto;padding:2px 6px;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-brand-primary,#6dbf8c);font:inherit;cursor:pointer}',
+      '.dsh-hud-link:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 14%,transparent)}',
+      '.dsh-hud-drawer-hint{margin:0 0 10px;font-size:10px;opacity:.65}',
+      '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}',
+      '.dsh-hud-slot{position:relative;display:flex;align-items:center;gap:5px;min-height:34px;padding:4px 6px;cursor:grab;border:1px dashed color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 28%,transparent);border-radius:8px;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}',
+      '.dsh-hud-slot[data-filled="1"]{border-style:solid;border-color:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,#202020) 55%,transparent)}',
+      '.dsh-hud-slot:hover{background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 9%,transparent)}',
+      '.dsh-hud-slot[data-over="1"]{border-color:var(--dsw-alias-brand-primary,#6dbf8c);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 55%,transparent)}',
+      '.dsh-hud-slot[data-drag="1"]{opacity:.35}',
+      '.dsh-hud-slot-no{flex:none;width:10px;text-align:right;font-size:9px;opacity:.45;font-variant-numeric:tabular-nums}',
+      '.dsh-hud-slot-chip{display:flex;min-width:0;overflow:hidden}',
+      '.dsh-hud-slot-chip .dsh-hud-metric{height:auto;padding:0}',
+      '.dsh-hud-slot-empty{font-size:10px;opacity:.45;padding:0 2px}',
+      '.dsh-hud-slot-clear{margin-left:auto;flex:none;width:16px;height:16px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:0;cursor:pointer;font:12px/1 inherit}',
+      '.dsh-hud-slot:hover .dsh-hud-slot-clear{opacity:.7}',
+      '.dsh-hud-slot-clear:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#fb7185) 22%,transparent);color:var(--dsw-alias-state-error-primary,#fb7185)}',
+      '.dsh-hud-avail-head{display:flex;align-items:center;gap:8px}',
+      '.dsh-hud-avail{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;margin:0 -6px;border-radius:8px;border:1px dashed transparent;transition:border-color .15s ease,background .15s ease}',
+      '.dsh-hud-avail[data-over="1"]{border-color:var(--dsw-alias-brand-primary,#6dbf8c);background:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 6%,transparent)}',
+      '.dsh-hud-avail-chip{display:flex;align-items:center;min-height:30px;padding:3px 4px;border-radius:8px;border:1px solid transparent;cursor:grab;transition:background .15s ease,border-color .15s ease}',
+      '.dsh-hud-avail-chip:hover{background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent)}',
+      '.dsh-hud-avail-chip[data-drag="1"]{opacity:.4}',
+      '.dsh-hud-avail-chip .dsh-hud-metric{height:auto;padding:0;gap:4px}',
+      '.dsh-hud-catalog-title{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:6px 0 6px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent)}',
       '@keyframes dsh-hud-pulse{0%,100%{opacity:.95}50%{opacity:.3}}',
-      '@media (prefers-reduced-motion:reduce){.dsh-hud[data-running="1"] .dsh-hud-pulse{animation:none}}',
+      '@media (prefers-reduced-motion:reduce){.dsh-hud-live-dot{animation:none}}',
     ].join('\n')
 
     function installStyles() {
@@ -537,8 +1007,6 @@ window.__ModuleLoader__.load({
         return removeStyles
       }, 'dsh-session-hud: styles')
       ctx.effect(() => {
-        // The projection is priced in USD; the symbol, rate and precision are
-        // the cost-meter plugin's own display settings.
         let disposed = false
         let attempts = 0
         const load = () => {
