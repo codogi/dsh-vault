@@ -53,7 +53,7 @@ bash scripts/restore.sh --profile-dir ~/.dsh/profiles/desktop
 ## 换一台机器
 
 1. 安装**同版本**的 DSH（至少满足 `inventory/plugins.md` 里的 `engines.dsh`），启动一次让它生成默认 profile，然后**完全退出**。
-2. `git clone <本仓库地址> dsh-vault`
+2. `git clone https://github.com/codogi/dsh-vault.git dsh-vault`
 3. `bash dsh-vault/scripts/restore.sh --create`（目标默认是 `~/.dsh/profiles/desktop`）
 4. 重新打开 DSH：登录账号、填 API key（**凭据不在本仓库**）
 5. `bash dsh-vault/scripts/verify.sh`

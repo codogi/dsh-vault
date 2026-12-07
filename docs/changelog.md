@@ -35,6 +35,32 @@
 
 ---
 
+## 2026-12-07 — 发布到私有远端 + Git 面板说明
+
+**改了什么**
+
+- 建立私有仓库 `https://github.com/codogi/dsh-vault`（分支 `main`），
+  本机 `origin` 已指向它。
+- `docs/custom-ui.md` 补全 better-sidebar Git 面板的「两层状态」说明：
+  持久偏好（patch entry `better-sidebar`）可回放，会话级状态
+  （localStorage `dsh-sidebar:v1:<sessionId>`）不迁移。
+- README / 恢复文档中的 clone 地址换成真实远端。
+
+**为什么**
+
+- 只有本地仓库无法实现「其他终端快速恢复」；远端是换机流程的前提。
+- 把"改 git 展示方式"这类界面调整归位，避免以后误以为丢了配置。
+
+**影响**
+
+- 无插件/版本变化；其他终端可直接 `git clone` → `restore.sh`。
+
+**回退**
+
+- 远端仓库可改名或删除；本地历史不受影响。
+
+---
+
 ## 模板（下次照抄）
 
 ```md

@@ -9,7 +9,8 @@
 
 - 目标机器已安装 **DeepSeek Harness Desktop**（版本尽量与 `meta.json` 的 `dshVersion` 一致）。
 - 目标机器能访问 npm registry（或你的私有镜像）——`restore.sh` 要装插件。
-- 本仓库已 clone 到本地任意位置（下称 `<vault>`）。
+- 本仓库已 clone 到本地任意位置（下称 `<vault>`）：
+  `git clone https://github.com/codogi/dsh-vault.git`（私有仓库，需先登录 GitHub）。
 
 ## 1. 先让 DSH 生成默认 profile
 
