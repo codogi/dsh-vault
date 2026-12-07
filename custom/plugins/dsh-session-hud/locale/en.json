@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session HUD",
-    "description": "A vivid telemetry strip in the conversation header: run state, turns and steps, model/tool wall time, tokens with a per-turn sparkline, context occupancy, decode speed, tool-call count and session cost.",
+    "description": "Six at-a-glance session readings in the conversation header: session cost, cache hit rate, last-turn decode speed, live 5-second output speed, first-token latency and context occupancy.",
     "detail": "docs/DETAIL.md"
   }
 }

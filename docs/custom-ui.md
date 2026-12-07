@@ -18,7 +18,7 @@ DSH 的界面自定义有三种落点，恢复能力完全不同。**每次改�
 
 | 日期 | 自定义项 | 类型 | 落点 / 键 | 恢复方式 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-07 | 顶部会话遥测带 `dsh-session-hud` | B | 本地 bundle：`custom/plugins/dsh-session-hud/`，注册进 `conversation.session.header.utilities`（order 4） | `restore.sh` 自动 relink 本地插件 | 按标题行宽度三档密度；点击展开明细面板 |
+| 2026-12-07 | 顶部会话指标 `dsh-session-hud` | B | 本地 bundle：`custom/plugins/dsh-session-hud/`，注册进 `conversation.session.header.utilities`（order 4） | `restore.sh` 自动 relink 本地插件 | 六项独立读数（费用/缓存/本轮速度/近5秒速度/首字/上下文），无外层胶囊，悬停看口径 |
 | 2026-12-07 | better-sidebar 的 Git 面板展示 | B + C | 持久偏好 → patch entry `better-sidebar`；会话级状态 → localStorage `dsh-sidebar:v1:<sessionId>` | 持久偏好随 `restore.sh`；会话级状态不迁移 | 见下方「Git 面板的两层状态」 |
 | 2026-12-07 | 深色主题 / 字号 14 / 代码 13 / 终端 13 | A | `ui-theme` | `restore.sh` | — |
 | 2026-12-07 | 聊天详细展开 + 用量明细 | A | `ui-chat` | `restore.sh` | — |
