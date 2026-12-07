@@ -310,9 +310,7 @@ window.__ModuleLoader__.load({
       liveRef.current.parentOutput = parentOutput
       liveRef.current.taskRunning = taskRunning
 
-      const [rate5, setRate5] = useState(null)
-      const runningRef = useRef(taskRunning)
-      runningRef.current = taskRunning
+      const [rate5, setRate5] = useState(0)
 
       // Sliding 5-second window: each tick records the tokens produced since
       // the previous tick, drops samples older than 5s, and divides the window
@@ -346,11 +344,9 @@ window.__ModuleLoader__.load({
           while (samples.length > 0 && now - samples[0].at > 5000) samples.shift()
           const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0)
           const next = samples.length > 0 ? windowTokens / 5 : 0
-          setRate5((previous) => {
-            if (previous === null) return next
-            if (!runningRef.current && next === 0) return null
-            return previous * 0.45 + next * 0.55
-          })
+          // Never fall back to a dash: a number that decays to 0 reads as
+          // "no output right now", while 0/- alternation flickers.
+          setRate5((previous) => previous * 0.45 + next * 0.55)
         }, 400)
         return () => { clearInterval(id) }
       }, [])
@@ -408,11 +404,11 @@ window.__ModuleLoader__.load({
         h(Metric, {
           tone: 'orange',
           path: PATHS.live,
-          value: rate5 === null ? '–' : String(Math.round(rate5)),
-          unit: rate5 === null ? null : t('unit'),
+          value: String(Math.round(rate5)),
+          unit: t('unit'),
           pulse: taskRunning,
           title: t('live'),
-          aria: t('live') + ': ' + (rate5 === null ? t('none') : Math.round(rate5) + ' ' + t('unit')),
+          aria: t('live') + ': ' + Math.round(rate5) + ' ' + t('unit'),
         }),
 
         h(Metric, {
