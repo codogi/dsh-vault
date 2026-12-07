@@ -438,8 +438,13 @@ window.__ModuleLoader__.load({
           }
         }
         case 'live': {
+          // One decimal under 10 so the taper stays visible instead of
+          // rounding straight to 0.
+          const shown = d.rate5 > 0 && d.rate5 < 10
+            ? d.rate5.toFixed(1)
+            : String(Math.round(d.rate5))
           return {
-            value: String(Math.round(d.rate5)),
+            value: shown,
             unit: t('unit'),
             tone: 'orange',
             icon: PATHS.live,
@@ -867,6 +872,8 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         const samples = []
+        let current = 0
+        let decay = null
         let lastChars = liveRef.current.chars
         let lastTree = liveRef.current.treeOutput
         let lastParent = liveRef.current.parentOutput
@@ -891,8 +898,17 @@ window.__ModuleLoader__.load({
           }
           while (samples.length > 0 && now - samples[0].at > 5000) samples.shift()
           const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0)
-          const next = samples.length > 0 ? windowTokens / 5 : 0
-          setRate5((previous) => previous * 0.45 + next * 0.55)
+          if (samples.length > 0) {
+            decay = null
+            current = current * 0.45 + (windowTokens / 5) * 0.55
+          } else {
+            // Empty window: fall linearly to 0 over five seconds from the
+            // value the pause started at, so thinking reads as a slow taper
+            // instead of an instant zero.
+            if (!decay) decay = { value: current, at: now }
+            current = decay.value * Math.max(0, 1 - (now - decay.at) / 5000)
+          }
+          setRate5(current)
         }, 400)
         return () => { clearInterval(id) }
       }, [])
