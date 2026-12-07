@@ -67,6 +67,12 @@ window.__ModuleLoader__.load({
       'contextTokens.desc': '已用 / 窗口的绝对 token 数（如 68k/128k）',
       'model.label': '模型',
       'model.desc': '最近一次请求使用的模型 id',
+      'health.label': '顺畅度',
+      'health.desc': '近 80 个节点的综合评分：重试、失败轮次、工具失败率、最长无输出都会扣分（100 最好）',
+      'stall.label': '最长停顿',
+      'stall.desc': '本轮最长一次「没有任何输出」的秒数，用来判断是否卡住',
+      'retries.label': '重试',
+      'retries.desc': '近 80 个节点里的模型重试次数（网络/上游不稳时升高）',
       'none': '暂无数据',
       unit: 't/s',
       detailCalls: '调用 {total} · 失败 {failed}',
@@ -119,6 +125,12 @@ window.__ModuleLoader__.load({
       'contextTokens.desc': 'Used / window in absolute tokens',
       'model.label': 'Model',
       'model.desc': 'Model id of the latest request',
+      'health.label': 'Smoothness',
+      'health.desc': 'Composite 0-100 over the last 80 nodes: retries, failed turns, tool failures and the longest silent gap deduct points',
+      'stall.label': 'Longest gap',
+      'stall.desc': 'Longest stretch with no output in this turn, in seconds',
+      'retries.label': 'Retries',
+      'retries.desc': 'Model retries in the last 80 nodes (rises when the upstream or network is unstable)',
       'none': 'No data',
       unit: 't/s',
       detailCalls: '{total} calls · {failed} failed',
@@ -308,6 +320,28 @@ window.__ModuleLoader__.load({
       return null
     }
 
+    /** Recent-window health facts used by the smoothness and retry metrics. */
+    function recentHealth(nodes) {
+      let retries = 0
+      let turnErrors = 0
+      let calls = 0
+      let errors = 0
+      let maxToolMs = 0
+      const slice = nodes.slice(-80)
+      for (const node of slice) {
+        if (node.kind === 'model-retry') retries += 1
+        else if (node.kind === 'turn-error') turnErrors += 1
+        else if (node.kind === 'tool-result') {
+          calls += 1
+          if (node.isError) errors += 1
+          if (typeof node.callTime === 'number' && node.callTime !== null) {
+            maxToolMs = Math.max(maxToolMs, Math.max(0, node.time - node.callTime))
+          }
+        }
+      }
+      return { retries, turnErrors, calls, errors, maxToolMs }
+    }
+
     function toolCounts(nodes) {
       let calls = 0
       let errors = 0
@@ -317,6 +351,47 @@ window.__ModuleLoader__.load({
         if (node.isError) errors += 1
       }
       return { calls, errors }
+    }
+
+    /** Composite smoothness score with an explainable breakdown. */
+    function scoreHealth(facts, maxStall) {
+      let score = 100
+      score -= Math.min(30, facts.retries * 10)
+      score -= Math.min(30, facts.turnErrors * 15)
+      if (facts.calls > 0) score -= Math.min(20, Math.round((facts.errors / facts.calls) * 100 * 0.2))
+      score -= Math.min(20, Math.max(0, maxStall - 10))
+      score = Math.max(0, Math.round(score))
+      return {
+        score,
+        tone: score >= 85 ? 'teal' : score >= 65 ? 'gold' : 'pink',
+        retries: facts.retries,
+        detail: '重试 ' + facts.retries
+          + ' · 失败轮次 ' + facts.turnErrors
+          + ' · 工具失败 ' + facts.errors + '/' + facts.calls
+          + ' · 最长停顿 ' + maxStall + 's',
+      }
+    }
+
+    /** What the session is doing right now, from the cheapest live signals. */
+    function deriveStatus(input) {
+      if (input.waiting) return { tone: 'warn', label: '待确认', detail: '等待你确认审批或回答问题' }
+      if (!input.running) {
+        if (input.lastError) return { tone: 'err', label: '上次失败', detail: input.lastError }
+        return null
+      }
+      if (input.runningCalls.length > 0) {
+        const name = input.runningCalls[0] && input.runningCalls[0].name ? input.runningCalls[0].name : ''
+        return {
+          tone: 'sky',
+          label: name ? '工具 ' + name : '工具',
+          detail: input.runningCalls.length + ' 个工具调用执行中',
+        }
+      }
+      if (input.stall >= 20) return { tone: 'err', label: '无输出 ' + input.stall + 's', detail: '已经 ' + input.stall + ' 秒没有任何输出' }
+      if (input.stall >= 8) return { tone: 'warn', label: '无输出 ' + input.stall + 's', detail: '已经 ' + input.stall + ' 秒没有任何输出' }
+      if (input.partial) return { tone: 'run', label: '生成中', detail: '正在输出内容' }
+      if (input.retries > 0) return { tone: 'warn', label: '重试', detail: '近期出现模型重试' }
+      return { tone: 'warn', label: '思考中', detail: '会话在运行，但还没有输出' }
     }
 
     // ── atoms ───────────────────────────────────────────────────────────────
@@ -358,6 +433,13 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M8 2.2 13 5v6L8 13.8 3 11V5l5-2.8Z', ...stroke }),
         h('path', { d: 'M3 5l5 2.8L13 5M8 7.8v6', ...stroke })),
       chevron: h('path', { d: 'm6.2 4 4 4-4 4', ...stroke }),
+      pulse: h('path', { d: 'M1.8 8.4h2.4l1.3-4 2.2 7.4 1.5-4.6 1.1 2.8h2.9', ...stroke }),
+      hourglass: h(React.Fragment, null,
+        h('path', { d: 'M4.6 2.6h6.8M4.6 13.4h6.8', ...stroke }),
+        h('path', { d: 'M5.4 2.6c0 2.8 2.6 3.4 2.6 5.4s-2.6 2.6-2.6 5.4M10.6 2.6c0 2.8-2.6 3.4-2.6 5.4s2.6 2.6 2.6 5.4', ...stroke })),
+      retry: h(React.Fragment, null,
+        h('path', { d: 'M13 8a5 5 0 1 1-1.6-3.7', ...stroke }),
+        h('path', { d: 'M13 2.9v3.4h-3.4', ...stroke })),
       terminal: h(React.Fragment, null,
         h('rect', { x: 2.2, y: 3.2, width: 11.6, height: 9.6, rx: 1.6, ...stroke }),
         h('path', { d: 'M4.8 6.4 6.8 8l-2 1.6M8.6 10h2.6', ...stroke })),
@@ -399,6 +481,7 @@ window.__ModuleLoader__.load({
     const METRIC_IDS = [
       'cost', 'cache', 'turn', 'live', 'ttft', 'context',
       'tokens', 'turns', 'llm', 'tool', 'calls', 'subagents', 'contextTokens', 'model',
+      'health', 'stall', 'retries',
     ]
 
     function metricLabel(id) {
@@ -556,6 +639,34 @@ window.__ModuleLoader__.load({
               used: compact(d.usedTokens),
               window: compact(d.windowTokens),
             }),
+          }
+        }
+        case 'health': {
+          if (!d.health) return none
+          return {
+            value: String(d.health.score),
+            tone: d.health.tone,
+            icon: PATHS.pulse,
+            title: metricLabel(id) + ' · ' + d.health.detail,
+          }
+        }
+        case 'stall': {
+          if (!d.health || d.maxStall <= 0) return none
+          return {
+            value: d.maxStall + 's',
+            tone: d.maxStall >= 20 ? 'pink' : d.maxStall >= 8 ? 'gold' : 'slate',
+            icon: PATHS.hourglass,
+            title: metricLabel(id) + ' · ' + d.maxStall + 's',
+          }
+        }
+        case 'retries': {
+          if (!d.health || d.health.retries <= 0) return none
+          return {
+            value: String(d.health.retries),
+            unit: '×',
+            tone: 'pink',
+            icon: PATHS.retry,
+            title: metricLabel(id) + ' · ' + d.health.detail,
           }
         }
         case 'model': {
@@ -808,6 +919,12 @@ window.__ModuleLoader__.load({
       const nodes = useChat((snapshot) => snapshot.legacy.nodes)
       const partial = useChat((snapshot) => snapshot.legacy.partial)
       const turnTimings = useChat((snapshot) => snapshot.legacy.turnTimings)
+      const runningCalls = useChat((snapshot) => snapshot.legacy.runningCalls) || []
+      const waiting = props.useSessionStatus((map) => {
+        const status = sessionId === undefined ? undefined : map.get(sessionId)
+        return Boolean(status && status.pendingInteraction)
+      })
+      const lastError = useSession((snapshot) => snapshot.lastAgentError)
       const format = useCurrency()
 
       const [layout, setLayout] = useState(loadLayout)
@@ -892,6 +1009,19 @@ window.__ModuleLoader__.load({
 
       const [rate5, setRate5] = useState(0)
       const [turnRate, setTurnRate] = useState(0)
+      const [stall, setStall] = useState(0)
+      const [maxStall, setMaxStall] = useState(0)
+      const healthFacts = useMemo(() => recentHealth(nodes), [nodes])
+      const health = useMemo(() => scoreHealth(healthFacts, maxStall), [healthFacts, maxStall])
+      const status = deriveStatus({
+        running,
+        waiting,
+        runningCalls,
+        partial,
+        stall,
+        retries: healthFacts.retries,
+        lastError,
+      })
       const turnFallback = useRef({ turn: null, at: 0 })
       if (running && currentTurn !== null && !turnTiming) {
         if (turnFallback.current.turn !== currentTurn) {
@@ -916,6 +1046,8 @@ window.__ModuleLoader__.load({
         let current = 0
         let decay = null
         let turnKey = null
+        let lastOutputAt = 0
+        let maxStallLocal = 0
         const turnSamples = []
         let lastChars = liveRef.current.chars
         let lastTree = liveRef.current.treeOutput
@@ -957,6 +1089,10 @@ window.__ModuleLoader__.load({
           if (turn.turn !== turnKey) {
             turnKey = turn.turn
             turnSamples.length = 0
+            lastOutputAt = turn.start || now
+            maxStallLocal = 0
+            setMaxStall(0)
+            setStall(0)
           }
           if (turn.running && turn.start) {
             // 30-second window scoped to this turn: it rises with output and
@@ -973,6 +1109,17 @@ window.__ModuleLoader__.load({
             const end = turn.end || turn.start
             const elapsed = Math.max(3, (end - turn.start) / 1000)
             setTurnRate(turn.settled / elapsed)
+          }
+
+          if (deltaChars > 0 || deltaChild > 0) lastOutputAt = now
+          if (turn.start) {
+            const base = Math.max(turn.start, lastOutputAt || turn.start)
+            const stallSeconds = Math.max(0, Math.round((now - base) / 1000))
+            setStall(stallSeconds)
+            if (stallSeconds > maxStallLocal) {
+              maxStallLocal = stallSeconds
+              setMaxStall(stallSeconds)
+            }
           }
         }, 400)
         return () => { clearInterval(id) }
@@ -1013,6 +1160,8 @@ window.__ModuleLoader__.load({
         childRunning: children.running,
         taskRunning,
         model: step.model,
+        health,
+        maxStall,
       }
 
       const applyLayout = (next) => {
@@ -1034,6 +1183,15 @@ window.__ModuleLoader__.load({
         'aria-label': t('label'),
         'data-running': taskRunning ? '1' : undefined,
       },
+        status && h('span', {
+          className: 'dsh-hud-status',
+          'data-tone': status.tone,
+          title: status.detail,
+          'aria-label': status.label + ' · ' + status.detail,
+        },
+          h('span', { className: 'dsh-hud-status-dot', 'aria-hidden': 'true' }),
+          h('span', { className: 'dsh-hud-status-text' }, status.label)),
+
         layout.map((id, index) => (id ? chipOf(id, data, index + ':' + id) : null)),
 
         h('button', {
@@ -1170,6 +1328,13 @@ window.__ModuleLoader__.load({
       '.dsh-hud-bar{position:relative;display:block;width:20px;height:3px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 22%,transparent);flex:none;margin-left:2px}',
       '.dsh-hud-bar>i{display:block;height:100%;border-radius:2px;transition:width .3s ease}',
       '.dsh-hud-live-dot{width:4px;height:4px;border-radius:50%;background:var(--hud-accent,#fb923c);margin-left:1px;animation:dsh-hud-pulse 1.5s ease-in-out infinite}',
+      '.dsh-hud-status{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px 0 7px;border-radius:6px;margin-right:2px;font-weight:600;white-space:nowrap;flex:none}',
+      '.dsh-hud-status[data-tone="run"]{color:#30d158;background:rgba(48,209,88,.13)}',
+      '.dsh-hud-status[data-tone="warn"]{color:#ffd60a;background:rgba(255,214,10,.13)}',
+      '.dsh-hud-status[data-tone="err"]{color:#ff453a;background:rgba(255,69,58,.15)}',
+      '.dsh-hud-status[data-tone="sky"]{color:#64d2ff;background:rgba(100,210,255,.13)}',
+      '.dsh-hud-status-dot{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;flex:none}',
+      '.dsh-hud-status[data-tone="run"] .dsh-hud-status-dot,.dsh-hud-status[data-tone="warn"] .dsh-hud-status-dot,.dsh-hud-status[data-tone="err"] .dsh-hud-status-dot{animation:dsh-hud-pulse 1.4s ease-in-out infinite}',
       '.dsh-hud-more{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;margin-left:2px;padding:0;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.7;cursor:pointer}',
       '.dsh-hud-more:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent)}',
       '.dsh-hud-more:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6dbf8c);outline-offset:2px}',
