@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-session-hud'
     const STYLE_ID = 'dsh-session-hud/styles'
     const SLOT = 'conversation.session.header.utilities'
+    const ACTIONS_SLOT = 'conversation.session.header.actions'
+    let jobsClient = null
     const MAX_TREE = 64
     const SLOT_COUNT = 6
     const LAYOUT_KEY = 'dsh-session-hud:layout'
@@ -22,9 +24,16 @@ window.__ModuleLoader__.load({
     // ── copy ────────────────────────────────────────────────────────────────
     const zh = {
       label: '会话指标',
+      'compact.subagents': '{count} 个子智能体',
+      'compact.tasks': '{count} 个后台任务',
+      'compact.tasksLive': '{count} 个运行中（共 {total} 个后台任务）',
+      'compact.sa': 'SA',
+      'compact.tasksUnit': 'tasks',
       'layout.title': '指标编排',
       'layout.reset': '恢复默认',
       'layout.available': '可选指标',
+      'layout.slots': '展示位',
+      'layout.foot': '拖动排序 · 拖到下方移除 · 点击卡片填入空位',
       'layout.empty': '空位',
       'layout.emptySlot': '拖入指标',
       'layout.hint': '拖动指标卡片排序；把下方指标拖进空位或已有位置即可替换/交换；拖回下方移除。',
@@ -66,9 +75,16 @@ window.__ModuleLoader__.load({
     }
     const en = {
       label: 'Session metrics',
+      'compact.subagents': '{count} subagents',
+      'compact.tasks': '{count} background tasks',
+      'compact.tasksLive': '{count} running ({total} background tasks)',
+      'compact.sa': 'SA',
+      'compact.tasksUnit': 'tasks',
       'layout.title': 'Arrangement',
       'layout.reset': 'Reset',
       'layout.available': 'Available metrics',
+      'layout.slots': 'Slots',
+      'layout.foot': 'Drag to reorder · drop below to remove · click a card to fill an empty slot',
       'layout.empty': 'empty',
       'layout.emptySlot': 'drop a metric here',
       'layout.hint': 'Drag cards to reorder; drag a metric below into a slot to replace or swap; drag back down to remove.',
@@ -332,6 +348,9 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M8 2.2 13 5v6L8 13.8 3 11V5l5-2.8Z', ...stroke }),
         h('path', { d: 'M3 5l5 2.8L13 5M8 7.8v6', ...stroke })),
       chevron: h('path', { d: 'm6.2 4 4 4-4 4', ...stroke }),
+      terminal: h(React.Fragment, null,
+        h('rect', { x: 2.2, y: 3.2, width: 11.6, height: 9.6, rx: 1.6, ...stroke }),
+        h('path', { d: 'M4.8 6.4 6.8 8l-2 1.6M8.6 10h2.6', ...stroke })),
     }
 
     function Glyph({ path }) {
@@ -679,12 +698,19 @@ window.__ModuleLoader__.load({
 
       const used = new Set(layout.filter(Boolean))
       const available = METRIC_IDS.filter((id) => !used.has(id))
+      const filled = used.size
 
       return h('div', { className: 'dsh-hud-drawer', role: 'dialog', 'aria-label': t('layout.title') },
         h('div', { className: 'dsh-hud-drawer-head' },
+          h('span', { className: 'dsh-hud-mark', 'aria-hidden': 'true' }),
           h('span', { className: 'dsh-hud-drawer-title' }, t('layout.title')),
+          h('span', { className: 'dsh-hud-drawer-count' }, filled + ' / ' + SLOT_COUNT),
           h('button', { type: 'button', className: 'dsh-hud-link', onClick: onReset }, t('layout.reset'))),
         h('p', { className: 'dsh-hud-drawer-hint' }, t('layout.hint')),
+
+        h('div', { className: 'dsh-hud-section' },
+          h('span', { className: 'dsh-hud-section-label' }, t('layout.slots')),
+          h('span', { className: 'dsh-hud-section-line', 'aria-hidden': 'true' })),
 
         h('div', { className: 'dsh-hud-slotgrid' },
           layout.map((id, index) => h('div', {
@@ -694,6 +720,7 @@ window.__ModuleLoader__.load({
             'data-filled': id ? '1' : undefined,
             'data-drag': dragging && dragging.kind === 'slot' && dragging.index === index ? '1' : undefined,
             'data-over': over && over.kind === 'slot' && over.index === index ? '1' : undefined,
+            'data-tone': id ? ((readMetric(id, data) || {}).tone || 'slate') : undefined,
             onDragStart: (event) => startSlot(event, index),
             onDragEnd: settle,
             onDragOver: (event) => dragOverSlot(event, index),
@@ -713,24 +740,38 @@ window.__ModuleLoader__.load({
               }, '×')
               : null))),
 
-        h('div', { className: 'dsh-hud-avail-head' },
-          h('span', { className: 'dsh-hud-catalog-title' }, t('layout.available'))),
+        h('div', { className: 'dsh-hud-section' },
+          h('span', { className: 'dsh-hud-section-label' }, t('layout.available')),
+          h('span', { className: 'dsh-hud-section-line', 'aria-hidden': 'true' })),
+
         h('div', {
           className: 'dsh-hud-avail',
           'data-over': over && over.kind === 'available' ? '1' : undefined,
           onDragOver: dragOverAvailable,
           onDrop: dropAvailable,
         },
-          available.map((metric) => h('div', {
-            key: metric,
-            className: 'dsh-hud-avail-chip',
-            draggable: true,
-            title: t(metric + '.desc'),
-            'data-drag': dragging && dragging.kind === 'available' && dragging.id === metric ? '1' : undefined,
-            onDragStart: (event) => startAvailable(event, metric),
-            onDragEnd: settle,
-            onClick: () => addFirst(metric),
-          }, chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc'))))),
+          available.map((metric) => {
+            const reading = readMetric(metric, data)
+            return h('div', {
+              key: metric,
+              className: 'dsh-hud-card',
+              draggable: true,
+              'data-tone': (reading && reading.tone) || 'slate',
+              'data-drag': dragging && dragging.kind === 'available' && dragging.id === metric ? '1' : undefined,
+              title: t(metric + '.desc'),
+              onDragStart: (event) => startAvailable(event, metric),
+              onDragEnd: settle,
+              onClick: () => addFirst(metric),
+            },
+              h('div', { className: 'dsh-hud-card-head' },
+                h('span', { className: 'dsh-hud-card-grip', 'aria-hidden': 'true' }, '⠿'),
+                h('span', { className: 'dsh-hud-card-name' }, metricLabel(metric)),
+                h('span', { className: 'dsh-hud-card-preview' },
+                  chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc')))),
+              h('div', { className: 'dsh-hud-card-desc' }, t(metric + '.desc')))
+          })),
+
+        h('div', { className: 'dsh-hud-drawer-foot' }, t('layout.foot')),
       )
     }
 
@@ -922,6 +963,102 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ── compact header actions ──────────────────────────────────────────────
+    /**
+     * Hide the shipped header chips the compact replacements stand in for.
+     * The slot rejects id overrides, so this matches their rendered text
+     * inside the title-adjacent actions row only, and re-applies after any
+     * React re-render through a cheap debounced MutationObserver.
+     */
+    function compactHeaderActions(hideJobs) {
+      let scheduled = false
+      const patterns = [
+        /^\s*\d+\s*个子智能体\s*$/,
+        /^\s*\d+\s*subagents?\s*$/i,
+      ]
+      const jobPatterns = [
+        /^\s*\d+\s*个后台任务\s*$/,
+        /^\s*\d+\s*background tasks?\s*$/i,
+      ]
+      const scan = () => {
+        scheduled = false
+        for (const button of document.querySelectorAll('[class*="headerActions"] button')) {
+          if (button.dataset.dshHudHidden === '1') continue
+          const text = (button.textContent || '').trim()
+          if (!text) continue
+          const hide = text === '费用明细'
+            || text === 'Cost details'
+            || patterns.some((pattern) => pattern.test(text))
+            || (hideJobs && jobPatterns.some((pattern) => pattern.test(text)))
+          if (!hide) continue
+          button.dataset.dshHudHidden = '1'
+          button.style.display = 'none'
+        }
+      }
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scan)
+        else setTimeout(scan, 16)
+      }
+      const observer = new MutationObserver(schedule)
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      scan()
+      return () => {
+        observer.disconnect()
+        for (const button of document.querySelectorAll('[data-dsh-hud-hidden="1"]')) {
+          button.style.removeProperty('display')
+          delete button.dataset.dshHudHidden
+        }
+      }
+    }
+
+    function CompactSubagents(props) {
+      const catalog = useOptional(props.useProjection, 'subagentCatalog')
+      const count = Array.isArray(catalog) ? catalog.length : 0
+      if (count <= 0) return null
+      return h(Metric, {
+        tone: 'pink',
+        path: PATHS.branch,
+        value: String(count),
+        unit: t('compact.sa'),
+        title: fill('compact.subagents', { count }),
+        aria: fill('compact.subagents', { count }),
+      })
+    }
+
+    function CompactJobs(props) {
+      const sessionId = props.sessionId
+      const [snapshot, setSnapshot] = useState(jobsClient ? jobsClient.state.getSnapshot() : null)
+
+      useEffect(() => {
+        if (!jobsClient) return undefined
+        const off = jobsClient.state.subscribe(() => setSnapshot(jobsClient.state.getSnapshot()))
+        const stop = typeof jobsClient.watchRows === 'function' ? jobsClient.watchRows(sessionId) : undefined
+        return () => {
+          off()
+          if (stop) stop()
+        }
+      }, [sessionId])
+
+      const rows = snapshot && snapshot.rows ? snapshot.rows[sessionId] : undefined
+      const list = Array.isArray(rows) ? rows : []
+      if (list.length === 0) return null
+      const live = list.filter((row) => row.status === 'running' || row.status === 'stopping').length
+      const count = live > 0 ? live : list.length
+      const title = live > 0
+        ? fill('compact.tasksLive', { count: live, total: list.length })
+        : fill('compact.tasks', { count: list.length })
+      return h(Metric, {
+        tone: 'slate',
+        path: PATHS.terminal,
+        value: String(count),
+        unit: t('compact.tasksUnit'),
+        title,
+        aria: title,
+      })
+    }
+
     // ── styles ──────────────────────────────────────────────────────────────
     const CSS = [
       '.dsh-hud{position:relative;display:inline-flex;align-items:center;gap:2px;min-width:0;margin-left:6px;padding-left:10px;box-shadow:inset 1px 0 0 color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);font:11px/1 inherit;letter-spacing:.01em;color:var(--dsw-alias-label-secondary,#9aa7b8)}',
@@ -947,33 +1084,54 @@ window.__ModuleLoader__.load({
       '.dsh-hud-more:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6dbf8c);outline-offset:2px}',
       '.dsh-hud-more[aria-expanded="true"]{opacity:1;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent)}',
       '.dsh-hud-more[aria-expanded="true"] .dsh-hud-more-chev{transform:rotate(90deg)}',
-      '.dsh-hud-drawer{position:absolute;top:calc(100% + 6px);right:0;width:380px;max-height:min(74vh,580px);overflow:auto;padding:12px 14px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,#3a3a3a);background:var(--dsw-alias-bg-overlay,#151515);box-shadow:0 16px 44px rgba(0,0,0,.45);font:11px/1.5 inherit;color:var(--dsw-alias-label-secondary,#9aa7b8);z-index:80;cursor:default}',
-      '.dsh-hud-drawer-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}',
-      '.dsh-hud-drawer-title{color:var(--dsw-alias-label-primary,#f2f2f2);font-size:12px;font-weight:600}',
-      '.dsh-hud-link{margin-left:auto;padding:2px 6px;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-brand-primary,#6dbf8c);font:inherit;cursor:pointer}',
-      '.dsh-hud-link:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 14%,transparent)}',
-      '.dsh-hud-drawer-hint{margin:0 0 10px;font-size:10px;opacity:.65}',
-      '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}',
-      '.dsh-hud-slot{position:relative;display:flex;align-items:center;gap:5px;min-height:34px;padding:4px 6px;cursor:grab;border:1px dashed color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 28%,transparent);border-radius:8px;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}',
-      '.dsh-hud-slot[data-filled="1"]{border-style:solid;border-color:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,#202020) 55%,transparent)}',
-      '.dsh-hud-slot:hover{background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 9%,transparent)}',
-      '.dsh-hud-slot[data-over="1"]{border-color:var(--dsw-alias-brand-primary,#6dbf8c);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 55%,transparent)}',
-      '.dsh-hud-slot[data-drag="1"]{opacity:.35}',
-      '.dsh-hud-slot-no{flex:none;width:10px;text-align:right;font-size:9px;opacity:.45;font-variant-numeric:tabular-nums}',
+      '.dsh-hud-drawer{position:absolute;top:calc(100% + 8px);right:0;width:424px;max-width:calc(100vw - 32px);max-height:min(78vh,620px);overflow:auto;padding:14px 16px 12px;border-radius:14px;border:1px solid color-mix(in srgb,#38bdf8 16%,var(--dsw-alias-border-l2,#333));background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,#38bdf8 10%,transparent),transparent 55%),radial-gradient(100% 80% at 0% 100%,color-mix(in srgb,#a78bfa 8%,transparent),transparent 60%),linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-overlay,#161a20) 92%,#0a0f14),color-mix(in srgb,var(--dsw-alias-bg-overlay,#161a20) 96%,#05070a));box-shadow:0 28px 64px rgba(0,0,0,.55),0 0 0 1px rgba(56,189,248,.05),0 0 28px rgba(56,189,248,.07);backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);font:11px/1.5 inherit;color:var(--dsw-alias-label-secondary,#9aa7b8);z-index:80;cursor:default}',
+      '.dsh-hud-drawer::before{content:"";position:absolute;top:0;left:12px;right:12px;height:1px;background:linear-gradient(90deg,transparent,rgba(56,189,248,.7),rgba(167,139,250,.55),transparent);opacity:.9;pointer-events:none}',
+      '.dsh-hud-drawer::-webkit-scrollbar{width:6px}',
+      '.dsh-hud-drawer::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 22%,transparent);border-radius:3px}',
+      '.dsh-hud-drawer::-webkit-scrollbar-track{background:transparent}',
+      '.dsh-hud-drawer-head{display:flex;align-items:center;gap:7px;margin-bottom:2px}',
+      '.dsh-hud-mark{width:13px;height:13px;border-radius:4px;flex:none;background:conic-gradient(from 140deg,#38bdf8,#a78bfa,#2dd4bf,#38bdf8);box-shadow:0 0 10px rgba(56,189,248,.45)}',
+      '.dsh-hud-drawer-title{font-size:12.5px;font-weight:650;letter-spacing:.02em;color:var(--dsw-alias-label-primary,#f2f2f2)}',
+      '.dsh-hud-drawer-count{padding:0 6px;border-radius:999px;font-size:9.5px;font-variant-numeric:tabular-nums;color:#38bdf8;background:color-mix(in srgb,#38bdf8 12%,transparent);border:1px solid color-mix(in srgb,#38bdf8 24%,transparent)}',
+      '.dsh-hud-link{margin-left:auto;padding:3px 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);font:inherit;font-size:10px;cursor:pointer;transition:color .15s ease,border-color .15s ease,background .15s ease}',
+      '.dsh-hud-link:hover{color:var(--dsw-alias-label-primary,#f2f2f2);border-color:color-mix(in srgb,#38bdf8 40%,transparent);background:color-mix(in srgb,#38bdf8 8%,transparent)}',
+      '.dsh-hud-drawer-hint{margin:4px 0 2px;font-size:10px;opacity:.55}',
+      '.dsh-hud-section{display:flex;align-items:center;gap:8px;margin:11px 0 7px}',
+      '.dsh-hud-section-label{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 88%,transparent)}',
+      '.dsh-hud-section-line{flex:1;height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 18%,transparent),transparent)}',
+      '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}',
+      '.dsh-hud-slot{position:relative;display:flex;align-items:center;gap:6px;min-height:38px;padding:5px 8px;border-radius:9px;border:1px dashed color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 24%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1c1c1c) 22%,transparent);cursor:grab;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease,transform .16s ease}',
+      '.dsh-hud-slot[data-filled="1"]{border-style:solid;border-color:color-mix(in srgb,var(--slot-accent,#8b9bb4) 22%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--slot-accent,#8b9bb4) 9%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1c1c1c) 30%,transparent))}',
+      '.dsh-hud-slot:hover{border-color:color-mix(in srgb,var(--slot-accent,#8b9bb4) 45%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--slot-accent,#8b9bb4) 18%,transparent),0 6px 18px rgba(0,0,0,.28)}',
+      '.dsh-hud-slot[data-over="1"]{border-color:#38bdf8;box-shadow:0 0 0 1px rgba(56,189,248,.55),0 0 18px rgba(56,189,248,.25)}',
+      '.dsh-hud-slot[data-drag="1"]{opacity:.3}',
+      '.dsh-hud-slot-no{flex:none;width:14px;height:14px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent);color:var(--dsw-alias-label-secondary,#9aa7b8);font-variant-numeric:tabular-nums}',
       '.dsh-hud-slot-chip{display:flex;min-width:0;overflow:hidden}',
-      '.dsh-hud-slot-chip .dsh-hud-metric{height:auto;padding:0}',
-      '.dsh-hud-slot-empty{font-size:10px;opacity:.45;padding:0 2px}',
-      '.dsh-hud-slot-clear{margin-left:auto;flex:none;width:16px;height:16px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:0;cursor:pointer;font:12px/1 inherit}',
+      '.dsh-hud-slot-chip .dsh-hud-metric{height:auto;padding:0;gap:4px}',
+      '.dsh-hud-slot-empty{font-size:10px;opacity:.38}',
+      '.dsh-hud-slot-clear{margin-left:auto;flex:none;width:16px;height:16px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:0;cursor:pointer;font:12px/1 inherit;transition:opacity .15s ease,background .15s ease,color .15s ease}',
       '.dsh-hud-slot:hover .dsh-hud-slot-clear{opacity:.7}',
       '.dsh-hud-slot-clear:hover{opacity:1;background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#fb7185) 22%,transparent);color:var(--dsw-alias-state-error-primary,#fb7185)}',
-      '.dsh-hud-avail-head{display:flex;align-items:center;gap:8px}',
-      '.dsh-hud-avail{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;margin:0 -6px;border-radius:8px;border:1px dashed transparent;transition:border-color .15s ease,background .15s ease}',
-      '.dsh-hud-avail[data-over="1"]{border-color:var(--dsw-alias-brand-primary,#6dbf8c);background:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 6%,transparent)}',
-      '.dsh-hud-avail-chip{display:flex;align-items:center;min-height:30px;padding:3px 4px;border-radius:8px;border:1px solid transparent;cursor:grab;transition:background .15s ease,border-color .15s ease}',
-      '.dsh-hud-avail-chip:hover{background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent)}',
-      '.dsh-hud-avail-chip[data-drag="1"]{opacity:.4}',
-      '.dsh-hud-avail-chip .dsh-hud-metric{height:auto;padding:0;gap:4px}',
-      '.dsh-hud-catalog-title{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:6px 0 6px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent)}',
+      '.dsh-hud-avail{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:7px;margin:0 -7px;border-radius:10px;border:1px dashed transparent;transition:border-color .16s ease,background .16s ease}',
+      '.dsh-hud-avail[data-over="1"]{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.05)}',
+      '.dsh-hud-card{display:flex;flex-direction:column;gap:3px;padding:7px 9px 8px;border-radius:10px;border:1px solid color-mix(in srgb,var(--card-accent,#8b9bb4) 14%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-layer-2,#202020) 55%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1c1c1c) 30%,transparent));cursor:grab;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}',
+      '.dsh-hud-card:hover{border-color:color-mix(in srgb,var(--card-accent,#8b9bb4) 42%,transparent);transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.3),0 0 14px color-mix(in srgb,var(--card-accent,#8b9bb4) 12%,transparent)}',
+      '.dsh-hud-card[data-drag="1"]{opacity:.35}',
+      '.dsh-hud-card-head{display:flex;align-items:center;gap:6px;min-width:0}',
+      '.dsh-hud-card-grip{flex:none;font-size:10px;opacity:.35}',
+      '.dsh-hud-card-name{font-weight:600;color:var(--dsw-alias-label-primary,#f2f2f2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-hud-card-preview{margin-left:auto;flex:none;display:flex}',
+      '.dsh-hud-card-preview .dsh-hud-metric{height:auto;padding:0;gap:3px}',
+      '.dsh-hud-card-desc{font-size:9.5px;line-height:1.45;opacity:.62;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+      '.dsh-hud-drawer-foot{margin-top:11px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 12%,transparent);font-size:9.5px;opacity:.5;text-align:center}',
+      '.dsh-hud-slot[data-tone="gold"],.dsh-hud-card[data-tone="gold"]{--slot-accent:#facc15;--card-accent:#facc15}',
+      '.dsh-hud-slot[data-tone="teal"],.dsh-hud-card[data-tone="teal"]{--slot-accent:#2dd4bf;--card-accent:#2dd4bf}',
+      '.dsh-hud-slot[data-tone="sky"],.dsh-hud-card[data-tone="sky"]{--slot-accent:#38bdf8;--card-accent:#38bdf8}',
+      '.dsh-hud-slot[data-tone="orange"],.dsh-hud-card[data-tone="orange"]{--slot-accent:#fb923c;--card-accent:#fb923c}',
+      '.dsh-hud-slot[data-tone="violet"],.dsh-hud-card[data-tone="violet"]{--slot-accent:#a78bfa;--card-accent:#a78bfa}',
+      '.dsh-hud-slot[data-tone="pink"],.dsh-hud-card[data-tone="pink"]{--slot-accent:#f472b6;--card-accent:#f472b6}',
+      '.dsh-hud-slot[data-tone="gauge"],.dsh-hud-card[data-tone="gauge"]{--slot-accent:#60a5fa;--card-accent:#60a5fa}',
+      '.dsh-hud-slot[data-tone="slate"],.dsh-hud-card[data-tone="slate"]{--slot-accent:#94a3b8;--card-accent:#94a3b8}',
       '@keyframes dsh-hud-pulse{0%,100%{opacity:.95}50%{opacity:.3}}',
       '@media (prefers-reduced-motion:reduce){.dsh-hud-live-dot{animation:none}}',
     ].join('\n')
@@ -1058,6 +1216,31 @@ window.__ModuleLoader__.load({
         id: 'dsh-session-hud',
         order: 4,
       }, SessionHud))
+
+      // Replace three shipped header cells: drop the cost-details launcher and
+      // shorten the subagent / background-task counters.
+      try {
+        jobsClient = typeof ctx.get === 'function' ? ctx.get('jobs') : null
+      } catch {
+        jobsClient = null
+      }
+      // The shipped cells cannot be replaced by id (the slot rejects an
+      // override), so add compact counterparts and hide the original chips
+      // inside the header actions row.
+      try {
+        jobsClient = typeof ctx.get === 'function' ? ctx.get('jobs') : null
+      } catch {
+        jobsClient = null
+      }
+      ctx.slots.inject(ACTIONS_SLOT, () => {
+        const dispose = []
+        dispose.push(ctx.slots.register({ name: ACTIONS_SLOT, id: 'hud-subagents', order: 10.5 }, CompactSubagents))
+        if (jobsClient) {
+          dispose.push(ctx.slots.register({ name: ACTIONS_SLOT, id: 'hud-jobs', order: 20.5 }, CompactJobs))
+        }
+        return () => { for (const fn of dispose) fn() }
+      })
+      ctx.effect(() => compactHeaderActions(Boolean(jobsClient)), 'dsh-session-hud: compact actions')
     }
 
     exports.name = name
