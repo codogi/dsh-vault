@@ -213,29 +213,40 @@ window.__ModuleLoader__.load({
       liveRef.current.ratio = step.charsPerToken || 0.55
 
       const [rate5, setRate5] = useState(null)
+      const runningRef = useRef(running)
+      runningRef.current = running
 
+      // Sliding 5-second window: every tick records the tokens produced since
+      // the previous tick, drops samples older than 5s, and divides the window
+      // sum by 5. Output that stops (thinking, tool calls) therefore tapers to
+      // zero over five seconds instead of snapping to a dash.
       useEffect(() => {
-        if (!running) {
-          setRate5(null)
-          return undefined
-        }
-        const samples = [{ at: Date.now(), chars: liveRef.current.chars }]
+        const samples = []
+        let lastChars = liveRef.current.chars
+        let lastAt = Date.now()
         const id = setInterval(() => {
           const now = Date.now()
           const chars = liveRef.current.chars
-          samples.push({ at: now, chars })
-          while (samples.length > 2 && now - samples[0].at > 6000) samples.shift()
-          let base = samples[0]
-          for (const sample of samples) {
-            if (now - sample.at <= 5000) { base = sample; break }
+          const seconds = (now - lastAt) / 1000
+          const deltaChars = chars - lastChars
+          lastChars = chars
+          lastAt = now
+          // A new step resets the stream length; start a fresh baseline.
+          if (seconds > 0 && deltaChars > 0) {
+            samples.push({ at: now, tokens: deltaChars * (liveRef.current.ratio || 0.55) })
           }
-          const seconds = (now - base.at) / 1000
-          const delta = chars - base.chars
-          const tokens = delta * liveRef.current.ratio
-          setRate5(seconds >= 0.8 && tokens > 0 ? tokens / seconds : null)
-        }, 500)
+          while (samples.length > 0 && now - samples[0].at > 5000) samples.shift()
+          const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0)
+          const next = samples.length > 0 ? windowTokens / 5 : 0
+          setRate5((previous) => {
+            if (previous === null) return next
+            if (!runningRef.current && next === 0) return null
+            // Light smoothing keeps per-tick jitter out of the reading.
+            return previous * 0.45 + next * 0.55
+          })
+        }, 400)
         return () => { clearInterval(id) }
-      }, [running])
+      }, [])
 
       const billedInput = usage
         ? usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
