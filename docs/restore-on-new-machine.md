@@ -12,7 +12,7 @@
   版本检测读的是 `~/.dsh/dsh-runtimes/.../runtime.json`，没有内置运行时会回退到 PATH 里的 `node`/`pnpm`。
 - 目标机器能访问 npm registry（或你的私有镜像）——`restore.sh` 要装插件；内网先配 `~/.npmrc`。
 - 本仓库已 clone 到本地任意位置（下称 `<vault>`）：
-  `git clone https://github.com/codogi/dsh-vault.git`（私有仓库，需先登录 GitHub）。
+  `git clone https://github.com/codogi/dsh-vault.git`（公开仓库，可直接 clone）。
 - 需要 bash（Linux/macOS 自带；Windows 用 Git Bash）。
 
 ## 1. 先让 DSH 生成默认 profile

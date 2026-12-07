@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T06:45:26.769Z",
+  "generatedAt": "2026-12-07T08:35:56.525Z",
   "dshVersion": "0.2.2-rc.5",
   "plugins": [
     {
@@ -70,7 +70,7 @@
     },
     {
       "name": "dsh-session-hud",
-      "spec": "link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud",
+      "spec": "link:../../../dsh-vault/custom/plugins/dsh-session-hud",
       "bundle": true,
       "enabled": true,
       "installed": true,

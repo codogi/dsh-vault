@@ -61,6 +61,31 @@
 
 ---
 
+## 2026-12-07 — 仓库公开
+
+**改了什么**
+
+- 仓库可见性从 private 改为 public；README 增加「给想复用这套做法的人」与 License 小节。
+- 新增 MIT `LICENSE`（脚本、文档、`custom/plugins/dsh-session-hud`）。
+- 公开前清理了提交内容里的机器路径：`profile/package.json`、`pnpm-lock.yaml`、
+  `meta.json`、`inventory/plugins.json` 里的本地插件 `link:` 改为可移植占位
+  （`link:../../../dsh-vault/custom/plugins/dsh-session-hud`），`restore.sh` 会按本机重写。
+- `gen-meta.mjs` 不再把本机绝对路径写进 `meta.json`。
+- 全量扫描了工作区与 git 历史：没有任何 `sk-…` / `ghp_…` / AKIA / 私钥内容。
+
+**为什么**
+
+- 需要让其他人查看、复用这套配置记录方法与本地魔改插件。
+
+**影响**
+
+- 公开后配置内容（主题、模型网关地址、插件组合）对外可见；**不含任何凭据**。
+- git 历史里仍保留早期提交中的本机绝对路径（`/Users/pengyuanak/...`）与提交邮箱；
+  这是历史记录，未做改写（改写会变更所有 commit SHA）。
+- 验证：`verify.sh` 通过；从仓库副本恢复仍能正确重链本地插件。
+
+---
+
 ## 2026-12-07 — 为 Linux 迁移收尾
 
 **改了什么**

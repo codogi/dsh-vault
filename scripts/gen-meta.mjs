@@ -50,9 +50,14 @@ if (existsSync(patchPath)) {
 const packages = []
 for (const name of Object.keys(deps).sort()) {
   const modPath = join(profileDir, 'node_modules', name, 'package.json')
+  const rawSpec = deps[name]
   const entry = {
     name,
-    spec: deps[name],
+    // Local bundle links point at this checkout; keep the committed snapshot
+    // portable and let restore.sh rewrite the target on each machine.
+    spec: typeof rawSpec === 'string' && rawSpec.startsWith('link:')
+      ? `link:../../../dsh-vault/custom/plugins/${name}`
+      : rawSpec,
     bundle: bundles.includes(name),
     enabled: bundles.includes(name) && !disabledNames.has(name),
     installed: existsSync(modPath),

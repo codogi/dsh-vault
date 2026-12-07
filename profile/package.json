@@ -6,7 +6,7 @@
     "dsh-claude-style": "0.22.2",
     "dsh-cost-meter": "1.9.87",
     "dsh-ops": "^0.5.5",
-    "dsh-session-hud": "link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud",
+    "dsh-session-hud": "link:../../../dsh-vault/custom/plugins/dsh-session-hud",
     "dsh-ui-zoom": "0.4.5",
     "dshmarket": "^1.80.0"
   },

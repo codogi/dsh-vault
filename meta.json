@@ -3,7 +3,7 @@
   "dshVersion": "0.2.2-rc.5",
   "profile": "dsh-profile-desktop",
   "sourceProfileDir": "~/.dsh/profiles/desktop",
-  "exportedAt": "2026-12-07T06:45:26.769Z",
+  "exportedAt": "2026-12-07T08:35:56.525Z",
   "bundles": [
     "@deepseek-ai/dsh-base",
     "@deepseek-ai/dsh-web-app",
@@ -83,7 +83,7 @@
     },
     {
       "name": "dsh-session-hud",
-      "spec": "link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud",
+      "spec": "link:../../../dsh-vault/custom/plugins/dsh-session-hud",
       "bundle": true,
       "enabled": true,
       "installed": true,
@@ -118,5 +118,5 @@
       "hasBundlePatch": true
     }
   ],
-  "fingerprint": "b87e75e9cf7e296a5eacc15b3db54ce355208d62f978897332cdf82e49eba10e"
+  "fingerprint": "797b64fbacde1da7d7b1c42bc9ccec2a5fa6914c3a42890aabceb859f5ce8bc3"
 }

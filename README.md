@@ -5,7 +5,7 @@
 
 > **换一台机器（例如 Linux 终端），几条命令就能把我的 DSH 恢复成一模一样。**
 
-- 远端（私有）：<https://github.com/codogi/dsh-vault>
+- 远端（公开）：<https://github.com/codogi/dsh-vault>
 - 记录时的版本：DeepSeek Harness **0.2.2-rc.5**，profile `desktop`
 - 机器读的事实：[`meta.json`](meta.json)；人读的清单：[`inventory/plugins.md`](inventory/plugins.md)
 
@@ -15,7 +15,7 @@
 
 ```bash
 # 1) 先安装 DSH 0.2.2-rc.5，启动一次（生成 ~/.dsh/profiles/desktop），然后完全退出
-# 2) 拉取本仓库（私有，需要先 gh auth login 或配好 token）
+# 2) 拉取本仓库
 git clone https://github.com/codogi/dsh-vault.git ~/dsh-vault
 cd ~/dsh-vault
 # 3) 预演，再真正恢复：备份旧 profile → 复制快照 → 重链本地魔改插件 → 安装插件
@@ -71,13 +71,12 @@ ls -la ~/.dsh/profiles/
 
 ### 2.2 克隆仓库
 
-这是**私有仓库**，需要先登录 GitHub（或配好 token）：
-
 ```bash
-gh auth login          # 已登录可跳过
 git clone https://github.com/codogi/dsh-vault.git ~/dsh-vault
 cd ~/dsh-vault
 ```
+
+仓库是公开的，直接 clone 即可；也可以先 fork 一份改成自己的。
 
 ### 2.3 预演，再恢复
 
@@ -183,7 +182,7 @@ dsh-vault/
 - 只记录「**怎么配置**」，不记录「**密钥是什么**」。
 - 永不入库：`~/.dsh/.credentials.yaml`、API key、Cookie、OAuth token、私钥。
 - `export.sh` 会扫描凭据特征（`sk-…`、`ghp_…`、私钥头等），命中即中止。
-- 仓库是私有的；把它移到别处或用别的账号时，先确认权限。
+- 仓库是**公开**的：任何人都能看到这份配置（不含凭据）。你自己 fork 后往里写配置时，同样别把 key 写进去。
 
 ## 7. DSH 升级时
 
@@ -222,3 +221,29 @@ dsh-vault/
 
 所有脚本都支持 `--help`。更完整的换机说明（含 Windows）见
 [`docs/restore-on-new-machine.md`](docs/restore-on-new-machine.md)。
+
+## 10. 给想复用这套做法的人
+
+这个仓库是一个人真实在用的配置，不是通用模板。直接 `restore.sh` 会得到**我的**模型网关、
+主题、插件组合和本地魔改，所以更推荐「拿方法和脚本，换成自己的值」：
+
+1. **模型接入**：`profile/cordis.patch.yml` 里的 `baseURL` 是我用的第三方中转
+   （`https://www.26j.cn/v1`），不保证对你可用、也不代表推荐；换成你自己的地址。
+   `provider` / 模型 id / 上下文窗口同理。
+2. **凭据**：仓库里没有任何 key；你的 DSH 账号、API key 需要自己配。
+3. **本地魔改插件**：`custom/plugins/dsh-session-hud` 可以直接用，
+   口径说明在它的 `docs/DETAIL.md`；想改就改 `client.js`，热更新生效。
+4. **脚本**：`scripts/` 只依赖 profile 的文件布局（`package.json` + `cordis.patch.yml` + lockfile），
+   与具体插件无关，可以整体搬到你的 dotfiles 仓库。
+5. **版本**：插件版本锁在 `pnpm-lock.yaml`；想升级就在自己机器上 `export.sh` 后提交。
+
+如果你也维护类似的仓库，欢迎参考 `AGENTS.md` 的收尾约定：
+改完 → `export.sh` → 更新清单/变更日志 → `verify.sh` → 提交。
+
+## 11. License
+
+[MIT](LICENSE) © 2026 pengyuanak
+
+脚本、文档与 `custom/plugins/dsh-session-hud` 的源码适用 MIT。
+配置里引用的第三方插件各自遵循其许可证（见 `inventory/plugins.md`）。
+
