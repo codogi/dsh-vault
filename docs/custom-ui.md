@@ -20,7 +20,7 @@ DSH 的界面自定义有三种落点，恢复能力完全不同。**每次改�
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-07 | 顶部任务指标 `dsh-session-hud` | B | 本地 bundle：`custom/plugins/dsh-session-hud/`，注册进 `conversation.session.header.utilities`（order 4）＋ header actions 紧凑单元 | `restore.sh` 自动 relink 本地插件 | 14 个指标、6 格拖拽编排抽屉、子任务汇总；左侧改为 `N SA` / `N tasks` 并隐藏费用明细 |
 | 2026-12-07 | better-sidebar 的 Git 面板展示 | B + C | 持久偏好 → patch entry `better-sidebar`；会话级状态 → localStorage `dsh-sidebar:v1:<sessionId>` | 持久偏好随 `restore.sh`；会话级状态不迁移 | 见下方「Git 面板的两层状态」 |
-| 2026-12-07 | 深色主题 / 字号 15 / 代码 14 / 终端 14 | A | `ui-theme` | `restore.sh` | — |
+| 2026-12-07 | 深色主题 / 字号 16 / 代码 14 / 终端 15 | A | `ui-theme` | `restore.sh` | — |
 | 2026-12-07 | 聊天详细展开 + 用量明细 | A | `ui-chat` | `restore.sh` | — |
 | 2026-12-07 | 自建 DeepSeek baseURL + 默认模型 | A | `llm-deepseek`、`agent-default-model` | `restore.sh` + 单独配 key | — |
 | 2026-12-07 | Claude / MiniMax provider | A | `llm-pi-ai` | `restore.sh` + 环境变量 | key 只记变量名 |

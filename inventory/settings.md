@@ -37,9 +37,9 @@ Settings 面板里改的东西最终也写回这里。下面是当前快照里�
 | 键 | 值 | 含义 |
 | --- | --- | --- |
 | `preference` | `dark` | 深色主题 |
-| `fontSize` | `15` | 正文字号 |
+| `fontSize` | `16` | 正文字号 |
 | `codeFontSize` | `14` | 代码字号 |
-| `terminalFontSize` | `14` | 终端字号 |
+| `terminalFontSize` | `15` | 终端字号 |
 
 ## 5. `llm-deepseek` — DeepSeek 接入
 

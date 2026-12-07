@@ -717,6 +717,7 @@ window.__ModuleLoader__.load({
             'data-drag': dragging && dragging.kind === 'slot' && dragging.index === index ? '1' : undefined,
             'data-over': over && over.kind === 'slot' && over.index === index ? '1' : undefined,
             'data-tone': id ? ((readMetric(id, data) || {}).tone || 'slate') : undefined,
+            title: id ? metricLabel(id) + ' · ' + t(id + '.desc') : undefined,
             onDragStart: (event) => startSlot(event, index),
             onDragEnd: settle,
             onDragOver: (event) => dragOverSlot(event, index),
@@ -725,8 +726,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-hud-slot-row' },
               h('span', { className: 'dsh-hud-slot-no' }, String(index + 1)),
               id
-                ? h('span', { className: 'dsh-hud-slot-chip' }, chipOf(id, data, 'chip', metricLabel(id) + ' · ' + t(id + '.desc')))
+                ? h('span', { className: 'dsh-hud-slot-name' }, metricLabel(id))
                 : h('span', { className: 'dsh-hud-slot-empty' }, t('layout.emptySlot')),
+              id
+                ? h('span', { className: 'dsh-hud-slot-chip' },
+                  chipOf(id, data, 'chip', metricLabel(id) + ' · ' + t(id + '.desc')))
+                : null,
               id
                 ? h('button', {
                   type: 'button',
@@ -734,8 +739,7 @@ window.__ModuleLoader__.load({
                   'aria-label': t('layout.empty'),
                   onClick: (event) => { event.stopPropagation(); clearSlot(index) },
                 }, '×')
-                : null),
-            id ? h('div', { className: 'dsh-hud-slot-desc' }, t(id + '.desc')) : null))),
+                : null)))),
 
         h('div', { className: 'dsh-hud-section-label' }, t('layout.available')),
         h('div', {
@@ -760,8 +764,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-hud-card-head' },
                 h('span', { className: 'dsh-hud-card-name' }, metricLabel(metric)),
                 h('span', { className: 'dsh-hud-card-preview' },
-                  chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc')))),
-              h('div', { className: 'dsh-hud-card-desc' }, t(metric + '.desc')))
+                  chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc')))))
           })),
 
         h('button', { type: 'button', className: 'dsh-hud-reset', onClick: onReset }, t('layout.reset')),
@@ -1092,17 +1095,17 @@ window.__ModuleLoader__.load({
       '.dsh-hud-drawer-hint{margin:2px 0 12px;font-size:11px;line-height:1.45;color:rgba(235,235,245,.5)}',
       '.dsh-hud-section-label{margin:2px 0 6px;font-size:11px;font-weight:500;color:#8e8e93}',
       '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}',
-      '.dsh-hud-slot{display:flex;flex-direction:column;gap:3px;min-height:46px;padding:7px 9px 8px;border-radius:10px;background:#2c2c2e;border:1px solid transparent;cursor:grab;transition:background .2s ease,transform .2s cubic-bezier(.25,.8,.25,1),box-shadow .2s ease,border-color .2s ease}',
+      '.dsh-hud-slot{display:flex;flex-direction:column;justify-content:center;min-height:38px;padding:8px 9px;border-radius:10px;background:#2c2c2e;border:1px solid transparent;cursor:grab;transition:background .2s ease,transform .2s cubic-bezier(.25,.8,.25,1),box-shadow .2s ease,border-color .2s ease}',
       '.dsh-hud-slot[data-filled="1"]:hover{background:#3a3a3c}',
       '.dsh-hud-slot[data-over="1"]{border-color:#0a84ff;background:rgba(10,132,255,.14);box-shadow:0 0 0 1px #0a84ff}',
       '.dsh-hud-slot[data-drag="1"]{opacity:.5;transform:scale(.98)}',
       '.dsh-hud-slot-row{display:flex;align-items:center;gap:6px;min-width:0}',
       '.dsh-hud-slot-no{flex:none;width:14px;text-align:center;font-size:10px;color:#8e8e93;font-variant-numeric:tabular-nums}',
-      '.dsh-hud-slot-chip{display:flex;min-width:0;overflow:hidden}',
+      '.dsh-hud-slot-name{font-size:12px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-hud-slot-chip{display:flex;margin-left:auto;flex:none;overflow:hidden}',
       '.dsh-hud-slot-chip .dsh-hud-metric{height:auto;padding:0;gap:4px}',
       '.dsh-hud-slot-chip .dsh-hud-v{font-size:12.5px}',
       '.dsh-hud-slot-empty{font-size:11px;color:rgba(235,235,245,.3);padding-left:1px}',
-      '.dsh-hud-slot-desc{font-size:9px;line-height:1.35;color:rgba(235,235,245,.42);padding-left:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
       '.dsh-hud-slot-clear{margin-left:auto;flex:none;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:rgba(235,235,245,.12);color:rgba(235,235,245,.7);opacity:0;cursor:pointer;font:13px/1 inherit;transition:opacity .15s ease,background .15s ease}',
       '.dsh-hud-slot:hover .dsh-hud-slot-clear{opacity:1}',
       '.dsh-hud-slot-clear:hover{background:rgba(255,69,58,.25);color:#ff453a}',
@@ -1117,7 +1120,6 @@ window.__ModuleLoader__.load({
       '.dsh-hud-card-preview{margin-left:auto;flex:none;display:flex}',
       '.dsh-hud-card-preview .dsh-hud-metric{height:auto;padding:0;gap:3px}',
       '.dsh-hud-card-preview .dsh-hud-v{font-size:12px}',
-      '.dsh-hud-card-desc{font-size:9px;line-height:1.35;color:rgba(235,235,245,.42);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
       '.dsh-hud-reset{display:block;width:100%;margin:12px 0 2px;padding:9px 0;border:none;border-radius:10px;background:#2c2c2e;color:#0a84ff;font:inherit;font-size:12px;cursor:pointer;transition:background .2s ease}',
       '.dsh-hud-reset:hover{background:#3a3a3c}',
       '.dsh-hud-slot[data-tone="gold"],.dsh-hud-card[data-tone="gold"]{--slot-accent:#ffd60a;--card-accent:#ffd60a}',
