@@ -95,9 +95,9 @@ if [[ -d "$VAULT_ROOT/custom/plugins" && -n "$(ls -A "$VAULT_ROOT/custom/plugins
   elif [[ -n "$NODE" ]]; then
     RELINK_OUT="$("$NODE" "$VAULT_ROOT/scripts/relink-local-plugins.mjs" --profile-dir "$TARGET" --vault "$VAULT_ROOT")"
     printf '%s\n' "$RELINK_OUT" | sed 's/^/    /'
-    case "$RELINK_OUT" in
-      *changed*) RELAXED=1 ;;
-    esac
+    # A link dependency's relative target lives in the lockfile; it is only
+    # correct on the machine that exported it. Always let pnpm re-resolve it.
+    RELAXED=1
   fi
 fi
 
@@ -113,12 +113,19 @@ if [[ "$INSTALL" -eq 1 ]]; then
     if [[ -z "$NODE" ]]; then
       warn "no node executable found — install plugins by starting DSH once and letting its replay settle"
     elif [[ -n "$PNPM" ]]; then
-      info "installing plugin tree with pnpm (bundled runtime)…"
+      info "installing plugin tree with pnpm…"
+      # Bundled runtime is a pnpm.cjs run through node; a PATH install is a
+      # launcher script and must run directly.
+      if [[ "$PNPM" == *.cjs ]]; then
+        pnpm_install() { ( cd "$TARGET" && "$NODE" "$PNPM" "$@" ); }
+      else
+        pnpm_install() { ( cd "$TARGET" && "$PNPM" "$@" ); }
+      fi
       if [[ -f "$TARGET/pnpm-lock.yaml" && "$RELAXED" -eq 0 ]]; then
-        ( cd "$TARGET" && "$NODE" "$PNPM" install --frozen-lockfile ) \
+        pnpm_install install --frozen-lockfile \
           || die "frozen install failed. If package.json and pnpm-lock.yaml really diverge, re-run with --relaxed (and update the vault afterwards)."
       else
-        ( cd "$TARGET" && "$NODE" "$PNPM" install ) || die "pnpm install failed — inspect the output above"
+        pnpm_install install || die "pnpm install failed — inspect the output above"
       fi
       ok "plugins installed"
     else

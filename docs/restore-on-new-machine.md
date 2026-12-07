@@ -5,16 +5,20 @@
 
 ---
 
-## 0. 准备
+## 0. 准备（macOS / Linux / Windows 通用）
 
-- 目标机器已安装 **DeepSeek Harness Desktop**（版本尽量与 `meta.json` 的 `dshVersion` 一致）。
-- 目标机器能访问 npm registry（或你的私有镜像）——`restore.sh` 要装插件。
+- 目标机器已安装 **DeepSeek Harness**（Desktop 或 `dsh` CLI 均可；版本尽量与 `meta.json` 的
+  `dshVersion` 一致）。Linux 上同样适用，脚本不依赖 macOS 专属命令：
+  版本检测读的是 `~/.dsh/dsh-runtimes/.../runtime.json`，没有内置运行时会回退到 PATH 里的 `node`/`pnpm`。
+- 目标机器能访问 npm registry（或你的私有镜像）——`restore.sh` 要装插件；内网先配 `~/.npmrc`。
 - 本仓库已 clone 到本地任意位置（下称 `<vault>`）：
   `git clone https://github.com/codogi/dsh-vault.git`（私有仓库，需先登录 GitHub）。
+- 需要 bash（Linux/macOS 自带；Windows 用 Git Bash）。
 
 ## 1. 先让 DSH 生成默认 profile
 
-首次启动 DSH，随便打开一次即退出（**完全退出**，macOS 用 `Cmd+Q`，不是关窗口）。
+首次启动 DSH，随便打开一次即退出（**完全退出**：macOS `Cmd+Q`，Linux 关掉进程或 `Exit`，
+不是只关窗口）。
 这会创建 `~/.dsh/profiles/desktop/` 及 `cordis.yml` 等基础文件。
 
 ## 2. 确认目标 profile
@@ -37,7 +41,9 @@ bash <vault>/scripts/restore.sh               # 真正执行
 
 1. 备份目标 profile 现有文件到 `<profile>/.vault-backup/<时间戳>/`；
 2. 复制 `profile/` 下 5 个文件；
-3. 用 DSH 内置的 Node + pnpm 按 `pnpm-lock.yaml` 安装插件树。
+3. 把本地魔改插件 `custom/plugins/*` 重新 `link` 到本机路径（`relink-local-plugins.mjs`）；
+4. 用 DSH 内置的 Node + pnpm 按 `pnpm-lock.yaml` 安装插件树；有本地 link 时改用普通 install
+   让 lockfile 跟上。
 
 如果目标是全新的空目录，加 `--create`。
 如果只想拷文件、自己装依赖，加 `--no-install`。
@@ -86,6 +92,14 @@ bash <vault>/scripts/verify.sh
 | `dsh X does NOT satisfy >=…` | 插件与当前 DSH 不兼容 | 升级/降级插件版本，或回到记录中的 DSH 版本 |
 | 设置回来了但界面没变 | 属于 C 类客户端状态 | 按 `docs/custom-ui.md` 导入 `state/client-ui.json` |
 | 想回到恢复前的状态 | 需要旧 profile | 从 `<profile>/.vault-backup/<时间戳>/` 拷回，重启 |
+
+## Linux 说明
+
+- 路径与 macOS 相同：`~/.dsh/profiles/<profile>`；`$DSH_PROFILE` 通常也是 `desktop`。
+- 若安装方式是 `dsh` CLI（而非 Desktop），可能没有 `~/.dsh/dsh-runtimes/`：
+  先在系统里装好 Node ≥ 20 与 pnpm，脚本会从 PATH 回退。
+- `verify.sh` 检测不到版本时，用 `DSH_VERSION=0.2.2-rc.5 bash scripts/verify.sh` 显式指定。
+- 客户端界面状态（localStorage）与 macOS 不互通，需要可选地导入 `state/client-ui.json`。
 
 ## Windows 说明
 

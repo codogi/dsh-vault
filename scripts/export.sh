@@ -60,6 +60,13 @@ for f in "${PROFILE_FILES[@]}"; do
     continue
   fi
 
+  # A different machine only rewrites `link:` targets; keep the committed
+  # snapshot as-is instead of recording absolute paths from this checkout.
+  if [[ -f "$dst" ]] && files_match_ignoring_links "$src" "$dst"; then
+    [[ "$QUIET" -eq 1 ]] || info "$f: only local plugin links differ — left untouched"
+    continue
+  fi
+
   DRIFT=1
   CHANGED+=("$f")
 

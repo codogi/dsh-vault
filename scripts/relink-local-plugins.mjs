@@ -5,10 +5,16 @@
 //
 //   node scripts/relink-local-plugins.mjs --profile-dir DIR --vault DIR
 //
-// Prints "changed" when package.json was rewritten. Exit code 0 either way.
+// Rewrites the dependency spec in package.json and drops the stale importers
+// entry from pnpm-lock.yaml. pnpm records a link target relative to the
+// profile directory; that relative path is only correct on the machine that
+// exported the snapshot, so it is removed here and re-resolved by a plain
+// (non-frozen) install on this machine.
+//
+// Prints 'changed' or 'unchanged'.
 
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, posix, relative, resolve } from 'node:path'
 
 const args = new Map()
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i], process.argv[i + 1])
@@ -22,16 +28,29 @@ if (!profileDir || !vault) {
 
 const pluginsDir = join(vault, 'custom', 'plugins')
 if (!existsSync(pluginsDir)) {
-  console.log('no local plugins to relink')
+  console.log('unchanged')
   process.exit(0)
 }
 
-const localNames = new Set(
-  readdirSync(pluginsDir).filter((entry) => {
-    const pkgPath = join(pluginsDir, entry, 'package.json')
-    return statSync(join(pluginsDir, entry)).isDirectory() && existsSync(pkgPath)
-  }),
-)
+/** package name -> absolute directory inside this checkout. */
+const local = new Map()
+for (const entry of readdirSync(pluginsDir)) {
+  const dir = join(pluginsDir, entry)
+  if (!statSync(dir).isDirectory()) continue
+  const manifest = join(dir, 'package.json')
+  if (!existsSync(manifest)) continue
+  try {
+    const name = JSON.parse(readFileSync(manifest, 'utf8')).name
+    if (typeof name === 'string' && name.length > 0) local.set(name, dir)
+  } catch {
+    console.error(`warning: cannot read ${manifest}`)
+  }
+}
+
+if (local.size === 0) {
+  console.log('unchanged')
+  process.exit(0)
+}
 
 const manifestPath = join(profileDir, 'package.json')
 if (!existsSync(manifestPath)) {
@@ -44,21 +63,43 @@ const deps = manifest.dependencies || {}
 let changed = false
 
 for (const [name, spec] of Object.entries(deps)) {
-  if (!localNames.has(name)) continue
-  if (typeof spec !== 'string') continue
-  if (!/^(link|file):/.test(spec)) continue
-  const target = resolve(pluginsDir, name)
-  const next = `link:${target}`
-  if (spec !== next) {
-    deps[name] = next
+  if (!local.has(name)) continue
+  if (typeof spec !== 'string' || !/^(link|file):/.test(spec)) continue
+  const target = `link:${resolve(local.get(name))}`
+  if (spec !== target) {
+    deps[name] = target
     changed = true
-    console.log(`  · ${name}: ${spec} -> ${next}`)
+    console.log(`  · package.json ${name}: ${spec} -> ${target}`)
   }
 }
 
 if (changed) {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
-  console.log('changed')
-} else {
-  console.log('local plugin paths already point into this vault')
 }
+
+// --- pnpm-lock.yaml: drop the stale link entry ----------------------------
+const lockPath = join(profileDir, 'pnpm-lock.yaml')
+if (existsSync(lockPath)) {
+  let lock = readFileSync(lockPath, 'utf8')
+  let lockChanged = false
+
+  for (const name of local.keys()) {
+    if (typeof deps[name] !== 'string' || !/^link:/.test(deps[name])) continue
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = new RegExp(
+      `\\n[ \\t]{6}${escaped}:\\n[ \\t]+specifier: link:[^\\n]*\\n[ \\t]+version: link:[^\\n]*`,
+    )
+    if (pattern.test(lock)) {
+      lock = lock.replace(pattern, '')
+      lockChanged = true
+    }
+  }
+
+  if (lockChanged) {
+    writeFileSync(lockPath, lock)
+    changed = true
+    console.log('  · pnpm-lock.yaml: stale link entry removed (pnpm will re-resolve it)')
+  }
+}
+
+console.log(changed ? 'changed' : 'unchanged')

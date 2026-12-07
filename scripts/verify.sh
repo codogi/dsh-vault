@@ -42,6 +42,8 @@ for f in "${PROFILE_FILES[@]}"; do
   fi
   if cmp -s "$src" "$dst"; then
     ok "$f"
+  elif files_match_ignoring_links "$src" "$dst"; then
+    ok "$f (only local plugin link paths differ)"
   else
     warn "$f differs from the live profile"
     diff -u "$dst" "$src" | head -30 | sed 's/^/    /' || true

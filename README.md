@@ -1,90 +1,224 @@
-# dsh-vault — DeepSeek Harness 配置记忆库
+# dsh-vault — 我的 DeepSeek Harness 配置与魔改备份
 
-把「我在 DSH 里做过的所有自定义」变成**可版本化、可回放、可迁移**的文件：
-装过哪些插件、改过哪些设置、界面调成什么样、模型怎么接的。
+把我在 DSH 里做过的所有自定义——装过的插件、改过的设置、写的界面魔改、模型接入——
+变成可版本化、可回放、可迁移的文件。目标只有一个：
 
-> 目标：换一台机器 / 换一个终端，三条命令恢复原样；DSH 升级后按清单逐项核对，
-> 界面不会"莫名失效"；每次改动都留下 diff 和日期。
+> **换一台机器（例如 Linux 终端），几条命令就能把我的 DSH 恢复成一模一样。**
+
+- 远端（私有）：<https://github.com/codogi/dsh-vault>
+- 记录时的版本：DeepSeek Harness **0.2.2-rc.5**，profile `desktop`
+- 机器读的事实：[`meta.json`](meta.json)；人读的清单：[`inventory/plugins.md`](inventory/plugins.md)
 
 ---
 
-## 目录结构
-
-| 路径 | 作用 |
-| --- | --- |
-| `profile/` | **唯一真源**：能完整回放一个 profile 的 5 个文件（`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`cordis.yml`、`cordis.patch.yml`） |
-| `meta.json` | 快照元数据：DSH 版本、profile 名、bundle 列表、每个插件的解析版本与 `engines.dsh` |
-| `inventory/plugins.md` | 人读的插件清单：版本、启停、用途、来源、注意事项 |
-| `inventory/plugins.json` | 机器读的插件清单（`export.sh` 自动生成） |
-| `inventory/settings.md` | `cordis.patch.yml` 里每个配置块的含义（改了什么、为什么） |
-| `docs/custom-ui.md` | 界面自定义登记表 + 客户端状态导出/恢复方法 |
-| `docs/changelog.md` | 配置变更时间线（每次同步都追加一条） |
-| `docs/restore-on-new-machine.md` | 换机器 / 新终端的完整步骤 |
-| `scripts/` | `export.sh` / `verify.sh` / `restore.sh` / `apply-custom.sh` |
-| `state/` | 客户端 UI 状态快照（localStorage 里非会话级的部分），可选 |
-| `custom/` | 无插件机制能表达的手工覆盖（见 `custom/README.md`） |
-| `AGENTS.md` | 给未来会话里的 agent 的协作约定 |
-
-## 现在记录了什么（2026-12-07）
-
-- DSH **0.2.2-rc.5**，profile `desktop`（`~/.dsh/profiles/desktop`）
-- 8 个 bundle：`dsh-base`、`dsh-web-app`、`dshmarket`、`dsh-ops`、`dsh-cost-meter`、`dsh-better-sidebar`、`dsh-ui-zoom`，以及本地 bundle `dsh-session-hud`（顶部会话遥测带，源码在 `custom/plugins/`）
-- 1 个已安装但停用：`dsh-claude-style`（0.22.2）
-- 主题/字号、聊天展开方式、模型接入（含自建 baseURL 与 Claude/MiniMax provider）等全部配置
-
-细节见 [`inventory/plugins.md`](inventory/plugins.md) 与 [`inventory/settings.md`](inventory/settings.md)。
-
-## 三条命令
+## TL;DR（Linux 新终端）
 
 ```bash
-# 1. 把当前 DSH 配置抓进仓库（改完配置后运行）
-bash scripts/export.sh
-
-# 2. 校验：文件是否漂移、插件版本是否一致、每个插件是否还兼容当前 DSH
+# 1) 先安装 DSH 0.2.2-rc.5，启动一次（生成 ~/.dsh/profiles/desktop），然后完全退出
+# 2) 拉取本仓库（私有，需要先 gh auth login 或配好 token）
+git clone https://github.com/codogi/dsh-vault.git ~/dsh-vault
+cd ~/dsh-vault
+# 3) 预演，再真正恢复：备份旧 profile → 复制快照 → 重链本地魔改插件 → 安装插件
+bash scripts/restore.sh --dry-run
+bash scripts/restore.sh --create
+# 4) 重新打开 DSH，登录账号、配置 API key（凭据不在仓库里）
+# 5) 校验，期望最后一行是 ✓ vault matches the live profile
 bash scripts/verify.sh
-
-# 3. 恢复到某个 profile（先退出 DSH）
-bash scripts/restore.sh --profile-dir ~/.dsh/profiles/desktop
 ```
 
-`export.sh` 默认读取 `$DSH_PROFILE_DIR`，没有就退回 `~/.dsh/profiles/${DSH_PROFILE:-desktop}`。
-所有脚本都支持 `--help`。
+细节和排错见下面的第 2 节与第 8 节。
 
-## 换一台机器
+---
 
-1. 安装**同版本**的 DSH（至少满足 `inventory/plugins.md` 里的 `engines.dsh`），启动一次让它生成默认 profile，然后**完全退出**。
-2. `git clone https://github.com/codogi/dsh-vault.git dsh-vault`
-3. `bash dsh-vault/scripts/restore.sh --create`（目标默认是 `~/.dsh/profiles/desktop`）
-4. 重新打开 DSH：登录账号、填 API key（**凭据不在本仓库**）
-5. `bash dsh-vault/scripts/verify.sh`
+## 1. 这个仓库里有什么
 
-完整版（含 Windows / 多 profile / 排错）见 [`docs/restore-on-new-machine.md`](docs/restore-on-new-machine.md)。
+| 内容 | 位置 | 说明 |
+| --- | --- | --- |
+| profile 快照 | `profile/` | 能完整回放一个 DSH profile 的 5 个文件 |
+| 插件与版本 | `meta.json`、`inventory/plugins.md` | 8 个 bundle + 1 个停用包，含 `engines.dsh` 兼容范围 |
+| 我的界面魔改 | `custom/plugins/dsh-session-hud/` | 顶部六项会话指标（费用/缓存/本轮速度/近5秒速度/首字/上下文），本地 bundle |
+| 配置含义 | `inventory/settings.md` | `cordis.patch.yml` 每个配置块在改什么 |
+| 变更历史 | `docs/changelog.md` | 每次改动的时间线 |
+| 恢复/同步脚本 | `scripts/` | `export.sh` / `restore.sh` / `verify.sh` |
+| agent 约定 | `AGENTS.md` | 以后继续魔改时，agent 收尾要同步这里的规则 |
 
-## 安全边界
+`profile/` 里是：`package.json`（bundle 与插件版本）、`pnpm-lock.yaml`（精确锁定）、
+`pnpm-workspace.yaml`、`cordis.yml`、`cordis.patch.yml`（主题/字号/模型/行为等全部覆盖项）。
 
-- 本仓库只记录「**怎么配置**」，不记录「**密钥是什么**」。
-- 永不入库：`~/.dsh/.credentials.yaml`、任何 API key、Cookie、OAuth token。
-- `export.sh` 会扫描凭据特征（`sk-…`、`ghp_…`、私钥头等），命中就中止；确认无误才加 `--allow-secrets`。
-- 建议推送到**私有**仓库。
+## 2. 在 Linux 新机器上恢复（照着做）
 
-## DSH 升级时
+### 2.0 前提
 
-1. 升级前跑一次 `bash scripts/verify.sh`，确认当前是干净的。
-2. 升级后 `verify.sh` 会对比 `meta.json` 记录的版本，并逐个检查插件的 `engines.dsh` 是否仍满足。
-3. 某个插件不兼容时：更新它并重新 `export.sh`，或固定回旧版本；在 `docs/changelog.md` 记一笔。
-4. 客户端 UI 自定义项见 `docs/custom-ui.md`，按登记表逐项核对。
+| 需要 | 说明 |
+| --- | --- |
+| DSH 0.2.2-rc.5 | 版本尽量一致；至少满足 `inventory/plugins.md` 里每个插件的 `engines.dsh` |
+| git | 拉取本仓库 |
+| 能访问 npm registry | 恢复时要装插件；内网可先在 `~/.npmrc` 配镜像 |
+| bash | Linux 自带即可（脚本不依赖 macOS 命令） |
+| Node / pnpm | 通常不用管：DSH 自带运行时；若没有内置运行时，脚本回退到 PATH 里的 `node`/`pnpm` |
 
-## 和工作流的关系
+### 2.1 先让 DSH 生成一个空 profile
 
-以后每次在这个工作区里通过「创造模式」加东西（新插件、改界面、调模型），
-收尾约定是：**改完 → `export.sh` → 更新 `inventory/` 与 `docs/changelog.md` → commit**。
-agent 侧的细则写在 [`AGENTS.md`](AGENTS.md)。
+安装 DSH 后**启动一次再完全退出**（不是最小化），确认真实存在：
 
-## 环境变量
+```bash
+ls -la ~/.dsh/profiles/
+# 预期看到 desktop/（或者你实际用的 profile 名）
+```
 
-| 变量 | 默认值 | 说明 |
+> 不同安装方式（Desktop / `dsh` CLI）的 profile 名可能不是 `desktop`。
+> 后面所有命令都可以加 `--profile-dir ~/.dsh/profiles/<你的 profile>` 指定。
+
+### 2.2 克隆仓库
+
+这是**私有仓库**，需要先登录 GitHub（或配好 token）：
+
+```bash
+gh auth login          # 已登录可跳过
+git clone https://github.com/codogi/dsh-vault.git ~/dsh-vault
+cd ~/dsh-vault
+```
+
+### 2.3 预演，再恢复
+
+```bash
+bash scripts/restore.sh --dry-run     # 只打印计划，不动任何文件
+bash scripts/restore.sh --create      # 真正执行
+```
+
+它会依次：
+
+1. 把目标 profile 里的旧文件备份到 `~/.dsh/profiles/<profile>/.vault-backup/<时间戳>/`；
+2. 复制 `profile/` 下 5 个文件；
+3. 把本地魔改插件 `custom/plugins/dsh-session-hud` 重新 `link` 到这台机器的路径
+   （换机器后原来的绝对路径会失效，脚本会改写）；
+4. 用 DSH 内置运行时（或 PATH 里的）pnpm 安装插件树；有本地 link 时不会再强制 frozen lockfile。
+
+看到 `✓ plugins installed` 即成功。
+
+### 2.4 重新打开 DSH，补凭据
+
+**凭据不在仓库里**，必须单独配。按 `inventory/settings.md` 里的记录：
+
+| 用途 | 需要配置的位置 |
+| --- | --- |
+| DeepSeek（自建 baseURL `https://www.26j.cn/v1`） | DSH 设置里的 API key，或 `~/.dsh/.credentials.yaml` |
+| Claude（provider `anthropic`） | 环境变量 `ANTHROPIC_API_KEY` |
+| MiniMax（provider `minimax-cn`） | 环境变量 `MINIMAX_CN_API_KEY` |
+
+登录账号、确认主题/字号/聊天展开方式与旧机器一致。
+
+### 2.5 校验
+
+```bash
+bash scripts/verify.sh
+```
+
+期望结尾：`✓ vault matches the live profile`。
+若提示 drift（文件与快照不一致），先 `git diff` 看是不是自己刚改的；是的话执行
+`bash scripts/export.sh` 再提交。
+
+### 2.6 可选：恢复客户端界面状态
+
+面板页签、布局这类 localStorage 状态不会随 `restore.sh` 迁移。
+之前导出过 `state/client-ui.json` 的话，按 [`docs/custom-ui.md`](docs/custom-ui.md) 里的片段导入。
+
+## 3. 我做过的魔改，在 Linux 上会怎样
+
+| 魔改 | 恢复方式 | 说明 |
+| --- | --- | --- |
+| 插件（market / ops / cost-meter / better-sidebar / ui-zoom） | `restore.sh` 按 lockfile 安装 | 版本与 macOS 上完全一致 |
+| 停用 Claude 主题包 | `cordis.patch.yml` 里的 `disabled: true` | 会自动带上 |
+| 主题、字号、聊天展开、模型接入 | `cordis.patch.yml` | 自动带上 |
+| 本地 bundle `dsh-session-hud`（六项会话指标） | `restore.sh` 自动 relink | 源码在本仓库，改完热更新 |
+| 客户端 localStorage 状态 | 不自动 | 需要 `state/client-ui.json`（可选） |
+| 会话/工作区列表 | 不迁移 | 属于本机数据，不是配置 |
+
+## 4. 两台机器怎么保持同步
+
+任何一台机器上改完配置（装插件、调设置、改魔改插件源码），都走同一套收尾：
+
+```bash
+cd ~/dsh-vault
+bash scripts/export.sh        # 抓取当前 profile（改的是插件源码时也会进 git diff）
+git diff                      # 确认只有预期改动；发现密钥立刻回滚
+bash scripts/verify.sh        # 应为 ✓
+git add -A && git commit -m "说明这次改了什么"
+git push
+```
+
+在另一台机器开工前先 `git pull`，避免两台机器各自覆盖。
+
+> **顺序很重要**：先 `pull` → 再改 → 再 `export` → 再 `push`。
+> 如果 `export.sh` 报凭据命中，说明有 key 被写进了配置，先清理再导出。
+
+## 5. 仓库结构
+
+```text
+dsh-vault/
+├── profile/                     # 可回放的 profile 定义（唯一真源）
+├── meta.json                    # DSH 版本、bundle、每个插件的解析版本与 engines.dsh
+├── inventory/
+│   ├── plugins.md / plugins.json
+│   └── settings.md              # 每个配置块的含义
+├── custom/
+│   ├── plugins/dsh-session-hud/ # 本地魔改插件源码（六项会话指标）
+│   └── profile/                 # 手工覆盖（一般用不到）
+├── docs/
+│   ├── custom-ui.md             # 界面自定义登记表 + 客户端状态导出方法
+│   ├── changelog.md             # 变更时间线
+│   └── restore-on-new-machine.md
+├── scripts/
+│   ├── export.sh                # 快照 → 仓库
+│   ├── restore.sh               # 仓库 → profile
+│   ├── verify.sh                # 漂移 / 版本 / 兼容性 / 凭据扫描
+│   ├── relink-local-plugins.mjs # 换机后重写本地插件 link 路径
+│   └── apply-custom.sh          # custom/profile 覆盖落盘
+├── state/                       # 可选：客户端 UI 状态快照
+└── AGENTS.md                    # 以后继续同步的协作约定
+```
+
+## 6. 安全边界
+
+- 只记录「**怎么配置**」，不记录「**密钥是什么**」。
+- 永不入库：`~/.dsh/.credentials.yaml`、API key、Cookie、OAuth token、私钥。
+- `export.sh` 会扫描凭据特征（`sk-…`、`ghp_…`、私钥头等），命中即中止。
+- 仓库是私有的；把它移到别处或用别的账号时，先确认权限。
+
+## 7. DSH 升级时
+
+1. 升级前 `bash scripts/verify.sh`，确认是干净的。
+2. 升级后 `verify.sh` 会用 `meta.json` 对比版本，并逐个检查插件的 `engines.dsh`。
+3. 不兼容的插件：升级它并重新 `export.sh`，或回退到记录的版本，在 `docs/changelog.md` 记一笔。
+4. 三个第三方插件都要求 `<0.3.0`；`dsh-ops` 更严格（`<0.2.3-0`）。跨到 0.3 之前必须逐个核对。
+
+## 8. Linux 排错
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `profile directory not found` | 没先启动过 DSH | 启动一次再退出，或用 `--create` 新建 |
+| `does not look like a DSH profile` | 目标目录不是 profile | 用 `--profile-dir` 指到 `~/.dsh/profiles/<name>` |
+| pnpm install 失败 | 网络 / 镜像 / pnpm 版本 | 设好 `~/.npmrc` 镜像；或先 `--no-install` 拷文件，再在 profile 目录手动 `pnpm install` |
+| 插件显示 missing | 安装未完成 | 在 profile 目录跑 `pnpm install`，重启 DSH，再 `verify.sh` |
+| `dsh X does NOT satisfy …` | 插件与 DSH 版本不兼容 | 升级/固定插件版本，或回到 0.2.2-rc.5 |
+| 顶部指标没出现 | client 模块没加载 | 刷新页面（`Ctrl+R`）；仍不行看插件页里是否启用 |
+| 费用显示 `–` | `dsh-cost-meter` 未装或还没发生调用 | 确认插件启用；调用一次模型后出现 |
+| `verify.sh` 提示无法检测 DSH 版本 | 没有内置运行时 | 用 `DSH_VERSION=0.2.2-rc.5 bash scripts/verify.sh` 显式指定 |
+
+## 9. 环境变量与脚本参数
+
+| 变量 / 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `DSH_HOME` | `~/.dsh` | DSH 用户目录 |
 | `DSH_PROFILE` | `desktop` | profile 名 |
 | `DSH_PROFILE_DIR` | `$DSH_HOME/profiles/$DSH_PROFILE` | 直接指定 profile 目录（优先） |
-| `DSH_VERSION` | 读取安装包 | 覆盖脚本检测到的 DSH 版本 |
+| `DSH_VERSION` | 自动检测 | 覆盖版本检测结果 |
+| `restore.sh --profile-dir X` | 见上 | 恢复到指定 profile |
+| `restore.sh --create` | 关 | 目标目录不存在时创建 |
+| `restore.sh --dry-run` | 关 | 只打印计划 |
+| `restore.sh --no-install` | 关 | 只拷文件，不装插件 |
+| `restore.sh --relaxed` | 关 | 忽略 lockfile（仅在它确实不同步时用） |
+| `export.sh --check` | 关 | 不写入，只检查仓库与现场是否一致（有漂移退出码 3） |
+
+所有脚本都支持 `--help`。更完整的换机说明（含 Windows）见
+[`docs/restore-on-new-machine.md`](docs/restore-on-new-machine.md)。

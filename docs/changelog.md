@@ -61,6 +61,33 @@
 
 ---
 
+## 2026-12-07 — 为 Linux 迁移收尾
+
+**改了什么**
+
+- README 重写：新增 Linux TL;DR、六步恢复流程、两台机器同步顺序、Linux 排错表。
+- `lib.sh`：DSH 版本检测改为先读 `~/.dsh/dsh-runtimes/.../runtime.json`（跨平台），
+  macOS `Info.plist` 只作兜底；`pnpm_cli` 在没有内置运行时时回退到 PATH 里的 pnpm。
+- `restore.sh`：检测到 `custom/plugins` 时始终用普通 `pnpm install`，让 pnpm 重新解析本地 link；
+  支持 PATH 里的 pnpm（不再假定必须以 node 运行 pnpm.cjs）。
+- `relink-local-plugins.mjs`：除改写 `package.json` 的 `link:` 外，删除 `pnpm-lock.yaml` 里
+  针对本机路径的旧 link 条目，交给 pnpm 重新生成——修复了换机器后 `node_modules` 符号链接悬空。
+- `export.sh` / `verify.sh`：比较 profile 文件时忽略 `link:` 的具体路径，
+  换机后不会再误报 drift。
+
+**为什么**
+
+- 要在 Linux 另一台终端上恢复这套魔改；原脚本有 macOS 假设，且 `link:` 依赖跨机不可移植。
+
+**影响**
+
+- 已在「复制仓库到另一路径 + 无内置运行时」的模拟环境完整跑通：
+  restore → relink → pnpm install → verify（`✓ vault matches the live profile`），
+  且本地插件符号链接可解析（版本 0.1.0）。
+- 未在真实 Linux 主机上跑过；差异点仅剩 DSH 安装方式与 npm 网络。
+
+---
+
 ## 2026-12-07 — 会话指标改版：六项读数、去掉胶囊
 
 **改了什么**
