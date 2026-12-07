@@ -717,7 +717,7 @@ window.__ModuleLoader__.load({
             'data-drag': dragging && dragging.kind === 'slot' && dragging.index === index ? '1' : undefined,
             'data-over': over && over.kind === 'slot' && over.index === index ? '1' : undefined,
             'data-tone': id ? ((readMetric(id, data) || {}).tone || 'slate') : undefined,
-            title: id ? metricLabel(id) + ' · ' + t(id + '.desc') : undefined,
+            'aria-label': id ? metricLabel(id) + ' · ' + t(id + '.desc') : undefined,
             onDragStart: (event) => startSlot(event, index),
             onDragEnd: settle,
             onDragOver: (event) => dragOverSlot(event, index),
@@ -739,7 +739,8 @@ window.__ModuleLoader__.load({
                   'aria-label': t('layout.empty'),
                   onClick: (event) => { event.stopPropagation(); clearSlot(index) },
                 }, '×')
-                : null)))),
+                : null),
+              id ? h('div', { className: 'dsh-hud-slot-desc' }, t(id + '.desc')) : null))),
 
         h('div', { className: 'dsh-hud-section-label' }, t('layout.available')),
         h('div', {
@@ -756,7 +757,7 @@ window.__ModuleLoader__.load({
               draggable: true,
               'data-tone': (reading && reading.tone) || 'slate',
               'data-drag': dragging && dragging.kind === 'available' && dragging.id === metric ? '1' : undefined,
-              title: t(metric + '.desc'),
+              'aria-label': metricLabel(metric) + ' · ' + t(metric + '.desc'),
               onDragStart: (event) => startAvailable(event, metric),
               onDragEnd: settle,
               onClick: () => addFirst(metric),
@@ -764,7 +765,8 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-hud-card-head' },
                 h('span', { className: 'dsh-hud-card-name' }, metricLabel(metric)),
                 h('span', { className: 'dsh-hud-card-preview' },
-                  chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc')))))
+                  chipOf(metric, data, 'chip', metricLabel(metric) + ' · ' + t(metric + '.desc')))),
+              h('div', { className: 'dsh-hud-card-desc' }, t(metric + '.desc')))
           })),
 
         h('button', { type: 'button', className: 'dsh-hud-reset', onClick: onReset }, t('layout.reset')),
@@ -1094,8 +1096,10 @@ window.__ModuleLoader__.load({
       '.dsh-hud-done:hover{opacity:.75}',
       '.dsh-hud-drawer-hint{margin:2px 0 12px;font-size:11px;line-height:1.45;color:rgba(235,235,245,.5)}',
       '.dsh-hud-section-label{margin:2px 0 6px;font-size:11px;font-weight:500;color:#8e8e93}',
-      '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}',
+      '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px;margin-bottom:14px}',
       '.dsh-hud-slot{display:flex;flex-direction:column;justify-content:center;min-height:38px;padding:8px 9px;border-radius:10px;background:#2c2c2e;border:1px solid transparent;cursor:grab;transition:background .2s ease,transform .2s cubic-bezier(.25,.8,.25,1),box-shadow .2s ease,border-color .2s ease}',
+      '.dsh-hud-slot-desc{max-height:0;opacity:0;overflow:hidden;margin-top:0;font-size:9px;line-height:1.4;color:rgba(235,235,245,.46);transition:max-height .24s cubic-bezier(.25,.8,.25,1),opacity .18s ease,margin-top .24s ease}',
+      '.dsh-hud-slot:hover .dsh-hud-slot-desc,.dsh-hud-slot:focus-within .dsh-hud-slot-desc{max-height:46px;opacity:1;margin-top:5px}',
       '.dsh-hud-slot[data-filled="1"]:hover{background:#3a3a3c}',
       '.dsh-hud-slot[data-over="1"]{border-color:#0a84ff;background:rgba(10,132,255,.14);box-shadow:0 0 0 1px #0a84ff}',
       '.dsh-hud-slot[data-drag="1"]{opacity:.5;transform:scale(.98)}',
@@ -1109,9 +1113,11 @@ window.__ModuleLoader__.load({
       '.dsh-hud-slot-clear{margin-left:auto;flex:none;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:rgba(235,235,245,.12);color:rgba(235,235,245,.7);opacity:0;cursor:pointer;font:13px/1 inherit;transition:opacity .15s ease,background .15s ease}',
       '.dsh-hud-slot:hover .dsh-hud-slot-clear{opacity:1}',
       '.dsh-hud-slot-clear:hover{background:rgba(255,69,58,.25);color:#ff453a}',
-      '.dsh-hud-avail{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px;margin:0 -6px;border-radius:12px;border:1px solid transparent;transition:background .2s ease,border-color .2s ease}',
+      '.dsh-hud-avail{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px;padding:6px;margin:0 -6px;border-radius:12px;border:1px solid transparent;transition:background .2s ease,border-color .2s ease}',
       '.dsh-hud-avail[data-over="1"]{background:rgba(10,132,255,.08);border-color:rgba(10,132,255,.4)}',
       '.dsh-hud-card{display:flex;flex-direction:column;gap:3px;padding:7px 9px 8px;border-radius:10px;background:#2c2c2e;cursor:grab;transition:background .2s ease,transform .2s cubic-bezier(.25,.8,.25,1)}',
+      '.dsh-hud-card-desc{max-height:0;opacity:0;overflow:hidden;margin-top:0;font-size:9px;line-height:1.4;color:rgba(235,235,245,.46);transition:max-height .24s cubic-bezier(.25,.8,.25,1),opacity .18s ease,margin-top .24s ease}',
+      '.dsh-hud-card:hover .dsh-hud-card-desc,.dsh-hud-card:focus-within .dsh-hud-card-desc{max-height:46px;opacity:1;margin-top:5px}',
       '.dsh-hud-card:hover{background:#3a3a3c}',
       '.dsh-hud-card:active{transform:scale(.985)}',
       '.dsh-hud-card[data-drag="1"]{opacity:.5;transform:scale(.98)}',
