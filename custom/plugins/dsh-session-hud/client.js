@@ -970,7 +970,9 @@ window.__ModuleLoader__.load({
      * inside the title-adjacent actions row only, and re-applies after any
      * React re-render through a cheap debounced MutationObserver.
      */
-    function compactHeaderActions(hideJobs) {
+    let requestActionScan = () => {}
+
+    function compactHeaderActions(shouldHideJobs) {
       let scheduled = false
       const patterns = [
         /^\s*\d+\s*个子智能体\s*$/,
@@ -989,7 +991,7 @@ window.__ModuleLoader__.load({
           const hide = text === '费用明细'
             || text === 'Cost details'
             || patterns.some((pattern) => pattern.test(text))
-            || (hideJobs && jobPatterns.some((pattern) => pattern.test(text)))
+            || (shouldHideJobs() && jobPatterns.some((pattern) => pattern.test(text)))
           if (!hide) continue
           button.dataset.dshHudHidden = '1'
           button.style.display = 'none'
@@ -1003,8 +1005,10 @@ window.__ModuleLoader__.load({
       }
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      requestActionScan = schedule
       scan()
       return () => {
+        requestActionScan = () => {}
         observer.disconnect()
         for (const button of document.querySelectorAll('[data-dsh-hud-hidden="1"]')) {
           button.style.removeProperty('display')
@@ -1053,7 +1057,7 @@ window.__ModuleLoader__.load({
         tone: 'slate',
         path: PATHS.terminal,
         value: String(count),
-        unit: t('compact.tasksUnit'),
+        unit: count === 1 ? 'task' : t('compact.tasksUnit'),
         title,
         aria: title,
       })
@@ -1217,30 +1221,60 @@ window.__ModuleLoader__.load({
         order: 4,
       }, SessionHud))
 
-      // Replace three shipped header cells: drop the cost-details launcher and
-      // shorten the subagent / background-task counters.
-      try {
-        jobsClient = typeof ctx.get === 'function' ? ctx.get('jobs') : null
-      } catch {
-        jobsClient = null
-      }
-      // The shipped cells cannot be replaced by id (the slot rejects an
-      // override), so add compact counterparts and hide the original chips
-      // inside the header actions row.
-      try {
-        jobsClient = typeof ctx.get === 'function' ? ctx.get('jobs') : null
-      } catch {
-        jobsClient = null
-      }
-      ctx.slots.inject(ACTIONS_SLOT, () => {
-        const dispose = []
-        dispose.push(ctx.slots.register({ name: ACTIONS_SLOT, id: 'hud-subagents', order: 10.5 }, CompactSubagents))
-        if (jobsClient) {
-          dispose.push(ctx.slots.register({ name: ACTIONS_SLOT, id: 'hud-jobs', order: 20.5 }, CompactJobs))
+      // The shipped header chips cannot be replaced by id (the slot rejects an
+      // override), so add compact counterparts and hide the originals.
+      const resolveJobs = () => {
+        try {
+          const service = typeof ctx.get === 'function' ? ctx.get('jobs') : null
+          return service && service.state ? service : null
+        } catch {
+          return null
         }
-        return () => { for (const fn of dispose) fn() }
-      })
-      ctx.effect(() => compactHeaderActions(Boolean(jobsClient)), 'dsh-session-hud: compact actions')
+      }
+      jobsClient = resolveJobs()
+
+      ctx.slots.inject(ACTIONS_SLOT, () => ctx.slots.register({
+        name: ACTIONS_SLOT,
+        id: 'hud-subagents',
+        order: 10.5,
+      }, CompactSubagents))
+
+      ctx.effect(() => compactHeaderActions(() => Boolean(jobsClient)), 'dsh-session-hud: compact actions')
+
+      // The jobs client service can register after this bundle on a cold boot;
+      // retry briefly, then add the compact chip and rehide the original.
+      ctx.effect(() => {
+        let timer = 0
+        let attempts = 0
+        let dispose = null
+        const attempt = () => {
+          if (dispose) return
+          jobsClient = resolveJobs()
+          if (!jobsClient) {
+            if (attempts < 20) {
+              attempts += 1
+              timer = setTimeout(attempt, 500)
+            }
+            return
+          }
+          try {
+            dispose = ctx.slots.register({ name: ACTIONS_SLOT, id: 'hud-jobs', order: 20.5 }, CompactJobs)
+          } catch {
+            dispose = null
+            if (attempts < 20) {
+              attempts += 1
+              timer = setTimeout(attempt, 500)
+            }
+            return
+          }
+          requestActionScan()
+        }
+        attempt()
+        return () => {
+          if (timer) clearTimeout(timer)
+          if (dispose) dispose()
+        }
+      }, 'dsh-session-hud: compact jobs')
     }
 
     exports.name = name
