@@ -42,6 +42,8 @@ esac
 info "vault:  $VAULT_ROOT"
 info "target: $TARGET"
 
+NODE="$(node_bin)"
+
 if [[ "$DRY" -eq 0 ]]; then
   if [[ ! -d "$TARGET" ]]; then
     if [[ "$CREATE" -eq 1 ]]; then
@@ -84,6 +86,22 @@ for f in "${PROFILE_FILES[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
+# Local bundles: custom/plugins/<name> is linked from THIS checkout
+# ---------------------------------------------------------------------------
+
+if [[ -d "$VAULT_ROOT/custom/plugins" && -n "$(ls -A "$VAULT_ROOT/custom/plugins" 2>/dev/null)" ]]; then
+  if [[ "$DRY" -eq 1 ]]; then
+    info "would relink local plugins from custom/plugins"
+  elif [[ -n "$NODE" ]]; then
+    RELINK_OUT="$("$NODE" "$VAULT_ROOT/scripts/relink-local-plugins.mjs" --profile-dir "$TARGET" --vault "$VAULT_ROOT")"
+    printf '%s\n' "$RELINK_OUT" | sed 's/^/    /'
+    case "$RELINK_OUT" in
+      *changed*) RELAXED=1 ;;
+    esac
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Install the pinned plugin tree
 # ---------------------------------------------------------------------------
 
@@ -91,7 +109,6 @@ if [[ "$INSTALL" -eq 1 ]]; then
   if [[ "$DRY" -eq 1 ]]; then
     info "would run pnpm install in $TARGET"
   else
-    NODE="$(node_bin)"
     PNPM="$(pnpm_cli)"
     if [[ -z "$NODE" ]]; then
       warn "no node executable found — install plugins by starting DSH once and letting its replay settle"

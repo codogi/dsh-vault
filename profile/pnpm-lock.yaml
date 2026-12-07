@@ -20,6 +20,9 @@ importers:
       dsh-ops:
         specifier: ^0.5.5
         version: 0.5.5
+      dsh-session-hud:
+        specifier: link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud
+        version: link:../../../workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud
       dsh-ui-zoom:
         specifier: 0.4.5
         version: 0.4.5

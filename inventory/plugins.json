@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T06:13:44.272Z",
+  "generatedAt": "2026-12-07T06:45:26.769Z",
   "dshVersion": "0.2.2-rc.5",
   "plugins": [
     {
@@ -66,6 +66,18 @@
       "description": "Native file and PTC tools for DSH on Windows x64, Linux x64 and macOS arm64/x64; Windows-only optional Bash payload and host PowerShell integration",
       "dshEngine": ">=0.2.2-rc.1 <0.2.3-0",
       "nodeEngine": "^22.19 || >=24",
+      "hasBundlePatch": true
+    },
+    {
+      "name": "dsh-session-hud",
+      "spec": "link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud",
+      "bundle": true,
+      "enabled": true,
+      "installed": true,
+      "version": "0.1.0",
+      "description": "Vivid session telemetry strip in the conversation header: status, turns, timings, tokens, context occupancy, speed, tools and cost.",
+      "dshEngine": null,
+      "nodeEngine": null,
       "hasBundlePatch": true
     },
     {

@@ -1,0 +1,3 @@
+- insert:
+    - id: session-hud
+      name: dsh-session-hud

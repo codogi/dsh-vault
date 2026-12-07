@@ -3,7 +3,7 @@
   "dshVersion": "0.2.2-rc.5",
   "profile": "dsh-profile-desktop",
   "sourceProfileDir": "~/.dsh/profiles/desktop",
-  "exportedAt": "2026-12-07T06:13:44.272Z",
+  "exportedAt": "2026-12-07T06:45:26.769Z",
   "bundles": [
     "@deepseek-ai/dsh-base",
     "@deepseek-ai/dsh-web-app",
@@ -11,7 +11,8 @@
     "dsh-ops",
     "dsh-cost-meter",
     "dsh-better-sidebar",
-    "dsh-ui-zoom"
+    "dsh-ui-zoom",
+    "dsh-session-hud"
   ],
   "packages": [
     {
@@ -81,6 +82,18 @@
       "hasBundlePatch": true
     },
     {
+      "name": "dsh-session-hud",
+      "spec": "link:/Users/pengyuanak/workspace/systemManage/dsh-vault/custom/plugins/dsh-session-hud",
+      "bundle": true,
+      "enabled": true,
+      "installed": true,
+      "version": "0.1.0",
+      "description": "Vivid session telemetry strip in the conversation header: status, turns, timings, tokens, context occupancy, speed, tools and cost.",
+      "dshEngine": null,
+      "nodeEngine": null,
+      "hasBundlePatch": true
+    },
+    {
       "name": "dsh-ui-zoom",
       "spec": "0.4.5",
       "bundle": true,
@@ -105,5 +118,5 @@
       "hasBundlePatch": true
     }
   ],
-  "fingerprint": "6a8e06af3348a9f179447af3d1d6c82cc9851efd1d0973936140cf28a695c675"
+  "fingerprint": "b87e75e9cf7e296a5eacc15b3db54ce355208d62f978897332cdf82e49eba10e"
 }
