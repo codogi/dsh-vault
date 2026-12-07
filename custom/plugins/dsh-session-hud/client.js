@@ -73,11 +73,34 @@ window.__ModuleLoader__.load({
       return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm'
     }
 
-    function money(n) {
-      if (!Number.isFinite(n) || n <= 0) return '0.00'
-      if (n < 0.01) return n.toFixed(4)
-      if (n < 1) return n.toFixed(3)
-      return n.toFixed(2)
+    // The `costUsage` projection is denominated in the cost-meter pricing
+    // currency (USD); the display symbol, rate and precision come from that
+    // plugin's live config once it is reachable.
+    let currency = { symbol: '$', rate: 1, decimals: 2 }
+    const currencyListeners = new Set()
+
+    function setCurrency(next) {
+      currency = next
+      for (const listener of currencyListeners) listener()
+    }
+
+    function useCurrency() {
+      const [, force] = useState(0)
+      useEffect(() => {
+        const listener = () => force((value) => value + 1)
+        currencyListeners.add(listener)
+        return () => { currencyListeners.delete(listener) }
+      }, [])
+      return currency
+    }
+
+    function amount(value, format) {
+      if (!Number.isFinite(value) || value <= 0) return '0'
+      const converted = value * (Number.isFinite(format.rate) ? format.rate : 1)
+      if (converted >= 100) return converted.toFixed(0)
+      if (converted >= 1) return converted.toFixed(2)
+      if (converted >= 0.01) return converted.toFixed(3)
+      return converted.toFixed(4)
     }
 
     function outputTokensOf(usage) {
@@ -230,7 +253,7 @@ window.__ModuleLoader__.load({
       }, path)
     }
 
-    function Metric({ tone, path, value, unit, title, aria, pulse, children }) {
+    function Metric({ tone, path, value, unit, unitStrong, title, aria, pulse, children }) {
       return h('span', {
         className: 'dsh-hud-metric',
         'data-tone': tone,
@@ -240,7 +263,7 @@ window.__ModuleLoader__.load({
       },
         h(Glyph, { path, className: pulse ? 'dsh-hud-pulse' : undefined }),
         h('span', { className: 'dsh-hud-v' }, value),
-        unit ? h('span', { className: 'dsh-hud-u' }, unit) : null,
+        unit ? h('span', { className: 'dsh-hud-u' + (unitStrong ? ' dsh-hud-ccy' : '') }, unit) : null,
         children)
     }
 
@@ -263,6 +286,7 @@ window.__ModuleLoader__.load({
       const pressure = useOptional(useProjection, 'contextPressure')
       const spend = useOptional(useProjection, 'costUsage')
       const catalog = useOptional(useProjection, 'subagentCatalog')
+      const format = useCurrency()
 
       const rows = useSessions((snapshot) => snapshot.byId)
       const running = useSession((snapshot) => snapshot.running === true)
@@ -354,7 +378,7 @@ window.__ModuleLoader__.load({
       const hasAny = Boolean(usage || pressure || spend || stats || tree.length > 1 || nodes.length > 0)
       if (!hasAny) return null
 
-      const spendValue = totalCost > 0 ? money(totalCost) : null
+      const spendValue = totalCost > 0 ? amount(totalCost, format) : null
       const contextLevel = contextPercent === null
         ? 'var(--dsw-alias-state-idle-primary, #94a3b8)'
         : contextPercent < 60
@@ -377,9 +401,13 @@ window.__ModuleLoader__.load({
         h(Metric, {
           tone: 'gold',
           path: PATHS.coin,
-          value: spendValue === null ? '–' : '$' + spendValue,
-          title: costTitle,
-          aria: t('cost') + ': ' + (spendValue === null ? t('none') : '$' + spendValue),
+          value: spendValue === null ? '–' : spendValue,
+          unit: spendValue === null ? null : format.symbol,
+          unitStrong: true,
+          title: costTitle + (spendValue === null
+            ? ''
+            : ' · ' + format.symbol + spendValue + (format.symbol === '$' ? '' : ' (≈$' + totalCost.toFixed(2) + ')')),
+          aria: t('cost') + ': ' + (spendValue === null ? t('none') : format.symbol + spendValue),
         }),
 
         h(Metric, {
@@ -457,6 +485,7 @@ window.__ModuleLoader__.load({
       '.dsh-hud-i{display:block;flex:none;color:var(--hud-accent,var(--dsw-alias-label-secondary,#9aa7b8));opacity:.95}',
       '.dsh-hud-v{color:var(--dsw-alias-label-primary,#f2f2f2);font-weight:600;font-variant-numeric:tabular-nums;font-size:11.5px}',
       '.dsh-hud-u{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.55;font-size:9.5px;font-weight:500;margin-left:-1px}',
+      '.dsh-hud-ccy{opacity:.85;font-size:10.5px;font-weight:600;color:var(--hud-accent,#facc15)}',
       '.dsh-hud-bar{position:relative;display:block;width:20px;height:3px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 22%,transparent);flex:none;margin-left:2px}',
       '.dsh-hud-bar>i{display:block;height:100%;border-radius:2px;transition:width .3s ease}',
       '.dsh-hud[data-running="1"] .dsh-hud-pulse{animation:dsh-hud-pulse 1.5s ease-in-out infinite}',
@@ -492,6 +521,47 @@ window.__ModuleLoader__.load({
         installStyles()
         return removeStyles
       }, 'dsh-session-hud: styles')
+      ctx.effect(() => {
+        // The projection is priced in USD; the symbol, rate and precision are
+        // the cost-meter plugin's own display settings.
+        let disposed = false
+        let attempts = 0
+        const load = () => {
+          let remote
+          try {
+            remote = typeof ctx.get === 'function' ? ctx.get('remote.costMeter') : undefined
+          } catch {
+            remote = undefined
+          }
+          if (remote && typeof remote.getState === 'function') {
+            remote.getState().then((state) => {
+              if (disposed) return
+              const config = state && state.config ? state.config : null
+              if (!config) return
+              const rate = Number(config.exchangeRate)
+              if (!Number.isFinite(rate) || rate <= 0) return
+              setCurrency({
+                symbol: typeof config.symbol === 'string' && config.symbol.length > 0 ? config.symbol : '¥',
+                rate,
+                decimals: Number.isFinite(config.decimals) ? config.decimals : 2,
+              })
+            }).catch(() => {
+              if (disposed) return
+              if (attempts < 10) {
+                attempts += 1
+                setTimeout(load, 1200)
+              }
+            })
+            return
+          }
+          if (attempts < 10) {
+            attempts += 1
+            setTimeout(load, 800)
+          }
+        }
+        load()
+        return () => { disposed = true }
+      }, 'dsh-session-hud: currency')
       ctx.slots.inject(SLOT, () => ctx.slots.register({
         name: SLOT,
         id: 'dsh-session-hud',
