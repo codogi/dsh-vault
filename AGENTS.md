@@ -36,6 +36,15 @@
   必须在 `docs/custom-ui.md` 登记，并用该文档里的片段导出到 `state/`。
 - 改完配置后不要只说「改好了」——仓库里的 diff 才是证据。
 
+## 本地 bundle（custom/plugins）
+
+- 自己写的界面/插件源码放在 `custom/plugins/<包名>/`，用 `plugin_manager` 的
+  `install_bundle` 指向该目录安装；profile 里会出现一条 `link:` 依赖。
+- `restore.sh` 会先复制快照、再 relink 本地插件（`scripts/relink-local-plugins.mjs`），
+  所以不要把 `link:` 的绝对路径当成可移植事实。
+- 改 `client.js` 后客户端会热更新；`export.sh` 不重复记录源码，直接 `git diff` 看改动。
+- 新增/修改本地插件也同样要更新 `inventory/plugins.md`、`docs/custom-ui.md`、本文件对应的说明。
+
 ## 目录速查
 
 - 机器读的事实：`meta.json`、`inventory/plugins.json`

@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     var exports = module.exports
     const React = require('react')
     const h = React.createElement
-    const { useMemo } = React
+    const { useMemo, useState, useRef, useEffect } = React
 
     const name = 'dsh-session-hud'
     const inject = ['slots', 'locale']
@@ -19,31 +19,34 @@ window.__ModuleLoader__.load({
       'status.running': '运行中',
       'status.waiting': '待确认',
       'status.idle': '空闲',
-      'status.error': '上次出错',
+      'status.error': '上轮失败',
       'unit.turns': '轮',
       'unit.steps': '步',
-      'unit.calls': '工具',
-      'unit.queued': '排队',
       'unit.speed': 't/s',
-      'chip.turns': '轮次',
-      'chip.time': '耗时',
-      'chip.tokens': 'Token',
-      'chip.context': '上下文',
-      'chip.speed': '解码速度',
-      'chip.cost': '会话费用',
-      'chip.tools': '工具调用',
-      'tip.llm': '模型耗时',
-      'tip.tool': '工具耗时',
-      'tip.ttft': '首字延迟',
-      'tip.output': '输出',
-      'tip.input': '输入',
-      'tip.cache': '缓存命中',
-      'tip.pressure': '已用',
-      'tip.window': '窗口',
-      'tip.errors': '失败',
-      'tip.recent': '最近',
-      'tip.turnsSuffix': '轮输出',
-      'tip.costNote': '按当前价目表估算',
+      'unit.queued': '条排队',
+      'section.status': '状态',
+      'section.time': '耗时',
+      'section.tokens': 'Token',
+      'section.context': '上下文',
+      'section.tools': '工具',
+      'section.cost': '费用',
+      'section.turns': '逐轮输出',
+      'row.llm': '模型',
+      'row.tool': '工具',
+      'row.ttft': '首字延迟',
+      'row.speed': '解码速度',
+      'row.input': '输入',
+      'row.output': '输出',
+      'row.cache': '缓存命中',
+      'row.pressure': '已用',
+      'row.window': '窗口',
+      'row.calls': '调用',
+      'row.errors': '失败',
+      'row.queue': '排队',
+      'row.total': '合计',
+      'row.estimated': '估算',
+      'empty': '还没有可统计的会话数据',
+      'hint': '点击查看明细',
     }
     const en = {
       label: 'Session HUD',
@@ -53,28 +56,31 @@ window.__ModuleLoader__.load({
       'status.error': 'last turn failed',
       'unit.turns': 't',
       'unit.steps': 's',
-      'unit.calls': 'tools',
-      'unit.queued': 'queued',
       'unit.speed': 't/s',
-      'chip.turns': 'Turns',
-      'chip.time': 'Time',
-      'chip.tokens': 'Tokens',
-      'chip.context': 'Context',
-      'chip.speed': 'Decode speed',
-      'chip.cost': 'Session cost',
-      'chip.tools': 'Tool calls',
-      'tip.llm': 'Model time',
-      'tip.tool': 'Tool time',
-      'tip.ttft': 'First token',
-      'tip.output': 'Output',
-      'tip.input': 'Input',
-      'tip.cache': 'Cache hit',
-      'tip.pressure': 'Used',
-      'tip.window': 'window',
-      'tip.errors': 'failed',
-      'tip.recent': 'last',
-      'tip.turnsSuffix': 'turns output',
-      'tip.costNote': 'estimated from the current price table',
+      'unit.queued': 'queued',
+      'section.status': 'Status',
+      'section.time': 'Time',
+      'section.tokens': 'Tokens',
+      'section.context': 'Context',
+      'section.tools': 'Tools',
+      'section.cost': 'Cost',
+      'section.turns': 'Output per turn',
+      'row.llm': 'Model',
+      'row.tool': 'Tools',
+      'row.ttft': 'First token',
+      'row.speed': 'Decode speed',
+      'row.input': 'Input',
+      'row.output': 'Output',
+      'row.cache': 'Cache hit',
+      'row.pressure': 'Used',
+      'row.window': 'window',
+      'row.calls': 'calls',
+      'row.errors': 'failed',
+      'row.queue': 'queued',
+      'row.total': 'total',
+      'row.estimated': 'estimated',
+      'empty': 'No session figures yet',
+      'hint': 'Click for details',
     }
 
     /** Bound by apply(); components read it through `t`. */
@@ -102,7 +108,7 @@ window.__ModuleLoader__.load({
       return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm'
     }
 
-    function cost(n) {
+    function money(n) {
       if (!Number.isFinite(n) || n <= 0) return null
       if (n < 0.01) return '$' + n.toFixed(4)
       if (n < 1) return '$' + n.toFixed(3)
@@ -126,10 +132,10 @@ window.__ModuleLoader__.load({
 
     // ── derivation ──────────────────────────────────────────────────────────
     /**
-     * Fold the loaded conversation window into chart series and tool counts.
-     * Whole-session totals come from the `sessionStats` / `tokenUsage`
-     * projections; only the per-turn sparkline and the call counters are
-     * window-scoped (the window is paged, so it is labelled as "recent").
+     * Fold the loaded conversation window into the per-turn chart and the tool
+     * counters. Whole-session totals come from the `sessionStats` / `tokenUsage`
+     * projections; only these two figures are window-scoped, and the chart says
+     * so ("last N turns").
      */
     function derive(nodes) {
       const byTurnTokens = new Map()
@@ -153,23 +159,10 @@ window.__ModuleLoader__.load({
       let series = turns.map((turn) => byTurnTokens.get(turn) || 0)
       const hasTokens = series.some((value) => value > 0)
       if (!hasTokens) series = turns.map((turn) => byTurnSteps.get(turn) || 0)
-      const max = Math.max(1, ...series)
-
-      return { series, max, calls, errors, seriesKind: hasTokens ? 'tokens' : 'steps' }
+      return { series, max: Math.max(1, ...series), calls, errors }
     }
 
-    // ── primitives ──────────────────────────────────────────────────────────
-    function Icon({ path }) {
-      return h('svg', {
-        className: 'dsh-hud-i',
-        width: 12,
-        height: 12,
-        viewBox: '0 0 16 16',
-        fill: 'none',
-        'aria-hidden': 'true',
-      }, path)
-    }
-
+    // ── atoms ───────────────────────────────────────────────────────────────
     const stroke = {
       stroke: 'currentColor',
       strokeWidth: 1.5,
@@ -177,43 +170,54 @@ window.__ModuleLoader__.load({
       strokeLinejoin: 'round',
     }
 
-    const icons = {
+    const PATHS = {
       turns: h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h6', ...stroke }),
       clock: h(React.Fragment, null,
         h('circle', { cx: 8, cy: 8, r: 5.5, ...stroke }),
         h('path', { d: 'M8 5v3.4l2.2 1.3', ...stroke })),
-      tokens: h(React.Fragment, null,
-        h('path', { d: 'M5.5 2.5 4 13.5M11 2.5 9.5 13.5M2.5 6h11M2 10h11', ...stroke })),
+      tokens: h('path', { d: 'M5.5 2.5 4 13.5M11 2.5 9.5 13.5M2.5 6h11M2 10h11', ...stroke }),
       gauge: h(React.Fragment, null,
         h('path', { d: 'M2.5 11a5.5 5.5 0 0 1 11 0', ...stroke }),
         h('path', { d: 'M8 11 10.8 7.4', ...stroke })),
-      bolt: h('path', { d: 'M8.8 1.8 4 9h3.4l-.6 5.2L12.2 7H8.6l.2-5.2Z', ...stroke }),
       coin: h(React.Fragment, null,
         h('circle', { cx: 8, cy: 8, r: 5.6, ...stroke }),
         h('path', { d: 'M8 4.8v6.4M10.1 6.4c-.5-.7-1.2-1-2.1-1-1 0-1.9.5-1.9 1.4 0 2 4.1 1 4.1 3 0 .9-.9 1.5-2.1 1.5-.9 0-1.7-.3-2.2-1', ...stroke })),
+      bolt: h('path', { d: 'M8.8 1.8 4 9h3.4l-.6 5.2L12.2 7H8.6l.2-5.2Z', ...stroke }),
       wrench: h('path', { d: 'M10.6 2.6a3 3 0 0 0-3.9 3.9L2.8 10.4a1.3 1.3 0 0 0 1.9 1.9l3.9-3.9a3 3 0 0 0 3.9-3.9l-1.8 1.8-1.9-.3-.3-1.9 2.1-1.5Z', ...stroke }),
+      chevron: h('path', { d: 'm4.5 6.5 3.5 3.5 3.5-3.5', ...stroke }),
     }
 
-    function Spark({ series, max }) {
-      const width = 3
+    function Glyph({ path, size }) {
+      return h('svg', {
+        className: 'dsh-hud-i',
+        width: size || 12,
+        height: size || 12,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+      }, path)
+    }
+
+    function Spark({ series, max, height, width }) {
+      const barWidth = width || 3
       const gap = 1
-      const total = Math.max(1, series.length * (width + gap) - gap)
+      const total = Math.max(1, series.length * (barWidth + gap) - gap)
       return h('svg', {
         className: 'dsh-hud-spark',
         width: total,
-        height: 12,
-        viewBox: '0 0 ' + total + ' 12',
+        height: height || 12,
+        viewBox: '0 0 ' + total + ' ' + (height || 12),
         'aria-hidden': 'true',
         preserveAspectRatio: 'none',
       }, series.map((value, index) => {
-        const height = Math.max(1.5, (value / max) * 12)
+        const barHeight = Math.max(1.5, (value / max) * (height || 12))
         const opacity = 0.34 + (0.66 * (index + 1)) / series.length
         return h('rect', {
           key: index,
-          x: index * (width + gap),
-          y: 12 - height,
-          width,
-          height,
+          x: index * (barWidth + gap),
+          y: (height || 12) - barHeight,
+          width: barWidth,
+          height: barHeight,
           rx: 0.8,
           fill: 'currentColor',
           opacity,
@@ -221,43 +225,29 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    function SplitBar({ parts }) {
+    function SplitBar({ parts, width }) {
       const total = parts.reduce((sum, part) => sum + Math.max(0, part.value), 0)
       if (total <= 0) return null
       return h('span', { className: 'dsh-hud-split', 'aria-hidden': 'true' },
         parts.map((part, index) => h('i', {
           key: index,
           style: {
-            width: Math.max(1, (Math.max(0, part.value) / total) * 30),
+            width: Math.max(1, (Math.max(0, part.value) / total) * (width || 30)),
             background: part.color,
           },
         })))
     }
 
-    function Bar({ percent, level }) {
-      const width = Math.max(0, Math.min(100, percent))
-      return h('span', { className: 'dsh-hud-bar', 'aria-hidden': 'true' },
-        h('i', { style: { width: width + '%', background: level } }))
+    function Meter({ percent, level, width }) {
+      const value = Math.max(0, Math.min(100, percent))
+      return h('span', { className: 'dsh-hud-bar', style: { width: (width || 26) + 'px' }, 'aria-hidden': 'true' },
+        h('i', { style: { width: value + '%', background: level } }))
     }
 
-    function StatusChip({ tone, label, queued }) {
-      return h('span', {
-        className: 'dsh-hud-status',
-        'data-tone': tone,
-        title: label + (queued ? ' · ' + queued + ' ' + t('unit.queued') : ''),
-      },
-        h('span', { className: 'dsh-hud-dot', 'aria-hidden': 'true' }),
-        h('span', { className: 'dsh-hud-status-label' }, label),
-        queued > 0 && h('span', { className: 'dsh-hud-u' }, queued))
-    }
-
-    function Chip({ id, tone, title, children, optional }) {
-      return h('span', {
-        className: 'dsh-hud-chip',
-        'data-tone': tone,
-        'data-opt': optional || undefined,
-        title,
-      }, children)
+    function Row({ label, value, tone }) {
+      return h('div', { className: 'dsh-hud-row' },
+        h('span', { className: 'dsh-hud-row-label' }, label),
+        h('span', { className: 'dsh-hud-row-value', 'data-tone': tone || undefined }, value))
     }
 
     // ── the strip ───────────────────────────────────────────────────────────
@@ -273,7 +263,6 @@ window.__ModuleLoader__.load({
       const pressure = useOptional(useProjection, 'contextPressure')
       const spend = useOptional(useProjection, 'costUsage')
 
-      // Primitive selectors: no object identity to break getSnapshot caching.
       const running = useSession((snapshot) => snapshot.running === true)
       const queued = useSession((snapshot) => snapshot.pendingSubmissions.length)
       const lastError = useSession((snapshot) => snapshot.lastAgentError)
@@ -285,19 +274,44 @@ window.__ModuleLoader__.load({
       const nodes = useChat((snapshot) => snapshot.legacy.nodes)
 
       const fold = useMemo(() => derive(nodes), [nodes])
+      const [open, setOpen] = useState(false)
+      const [rowWidth, setRowWidth] = useState(0)
+      const rootRef = useRef(null)
 
-      let tone = 'idle'
-      let statusLabel = t('status.idle')
-      if (waiting) {
-        tone = 'wait'
-        statusLabel = t('status.waiting')
-      } else if (running) {
-        tone = 'run'
-        statusLabel = t('status.running')
-      } else if (lastError) {
-        tone = 'err'
-        statusLabel = t('status.error')
-      }
+      // The strip sits in a flex:none utility cluster: the wider it is, the
+      // narrower the session title becomes. Measure the header row and drop
+      // optional segments instead of letting the title disappear.
+      useEffect(() => {
+        const root = rootRef.current
+        const row = root && root.parentElement ? root.parentElement.parentElement : null
+        if (!row) return undefined
+        const measure = () => setRowWidth(row.clientWidth)
+        measure()
+        if (typeof ResizeObserver === 'undefined') return undefined
+        const observer = new ResizeObserver(measure)
+        observer.observe(row)
+        return () => { observer.disconnect() }
+      }, [])
+
+      const density = rowWidth >= 980 ? 'full' : rowWidth >= 760 ? 'medium' : 'minimal'
+
+      useEffect(() => {
+        if (!open) return undefined
+        const onDown = (event) => {
+          const root = rootRef.current
+          if (root && event.target instanceof Node && root.contains(event.target)) return
+          setOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape') setOpen(false)
+        }
+        document.addEventListener('pointerdown', onDown, true)
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          document.removeEventListener('pointerdown', onDown, true)
+          document.removeEventListener('keydown', onKey, true)
+        }
+      }, [open])
 
       const totalTokens = usage
         ? usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens
@@ -318,37 +332,23 @@ window.__ModuleLoader__.load({
       const contextPercent = windowTokens > 0 && typeof usedTokens === 'number'
         ? Math.min(100, Math.round((usedTokens / windowTokens) * 100))
         : null
-      const money = spend && typeof spend.cost === 'number' ? cost(spend.cost) : null
+      const spendText = spend && typeof spend.cost === 'number' ? money(spend.cost) : null
 
-      if (!stats && !usage && fold.series.length === 0) return null
+      let tone = 'idle'
+      let statusLabel = t('status.idle')
+      if (waiting) {
+        tone = 'wait'
+        statusLabel = t('status.waiting')
+      } else if (running) {
+        tone = 'run'
+        statusLabel = t('status.running')
+      } else if (lastError) {
+        tone = 'err'
+        statusLabel = t('status.error')
+      }
 
-      const turnsText = stats
-        ? String(stats.turns) + ' ' + t('unit.turns') + ' · ' + stats.steps + ' ' + t('unit.steps')
-        : null
-      const turnsTitle = stats
-        ? [t('chip.turns'), turnsText].join(' · ')
-        : null
-
-      const timeTitle = stats
-        ? [
-          t('tip.llm') + ' ' + duration(stats.llmMs),
-          t('tip.tool') + ' ' + duration(stats.toolMs),
-          stats.ttftSteps > 0 ? t('tip.ttft') + ' ' + duration(stats.ttftMs / stats.ttftSteps) : null,
-        ].filter(Boolean).join(' · ')
-        : null
-
-      const tokenTitle = usage
-        ? [
-          t('tip.output') + ' ' + compact(usage.outputTokens),
-          t('tip.input') + ' ' + compact(usage.uncachedInputTokens),
-          cacheHit !== null ? t('tip.cache') + ' ' + cacheHit + '%' : null,
-          fold.series.length > 0 ? t('tip.recent') + ' ' + fold.series.length + ' ' + t('tip.turnsSuffix') : null,
-        ].filter(Boolean).join(' · ')
-        : null
-
-      const contextTitle = contextPercent !== null
-        ? t('chip.context') + ' · ' + t('tip.pressure') + ' ' + compact(usedTokens) + ' / ' + compact(windowTokens)
-        : t('chip.context')
+      const hasAny = Boolean(stats || usage || pressure || fold.series.length > 0)
+      if (!hasAny) return null
 
       const contextLevel = contextPercent === null
         ? 'var(--dsw-alias-state-idle-primary, #94a3b8)'
@@ -358,148 +358,206 @@ window.__ModuleLoader__.load({
             ? 'linear-gradient(90deg, #fbbf24, #fb923c)'
             : 'linear-gradient(90deg, #fb7185, #f43f5e)'
 
-      const toolTitle = fold.calls > 0
-        ? t('chip.tools') + ' · ' + fold.calls + (fold.errors > 0 ? ' · ' + t('tip.errors') + ' ' + fold.errors : '')
-        : null
+      const label = [
+        statusLabel,
+        stats ? stats.turns + ' ' + t('unit.turns') + ' · ' + stats.steps + ' ' + t('unit.steps') : null,
+      ].filter(Boolean).join(' · ')
 
-      return h('div', {
+      return h('span', {
         className: 'dsh-hud',
-        role: 'group',
-        'aria-label': t('label'),
-        'data-hud': 'session',
+        ref: rootRef,
+        'data-tone': tone,
+        'data-open': open ? '1' : undefined,
       },
-        h(StatusChip, { tone, label: statusLabel, queued }),
+        h('button', {
+          type: 'button',
+          className: 'dsh-hud-trigger',
+          'aria-expanded': open,
+          'aria-label': t('label') + (label ? ' · ' + label : ''),
+          title: t('label') + ' · ' + t('hint'),
+          onClick: () => setOpen((value) => !value),
+        },
+          h('span', { className: 'dsh-hud-dot', 'aria-hidden': 'true' }),
+          density === 'full' && h('span', { className: 'dsh-hud-status-label' }, statusLabel),
 
-        turnsText !== null && h(Chip, {
-          tone: 'sky',
-          title: turnsTitle,
-          children: [
-            h(Icon, { key: 'i', path: icons.turns }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, stats.turns),
-            h('span', { key: 'a', className: 'dsh-hud-u' }, t('unit.turns')),
-            h('span', { key: 's', className: 'dsh-hud-sep' }, '·'),
-            h('span', { key: 'b', className: 'dsh-hud-v' }, stats.steps),
-            h('span', { key: 'c', className: 'dsh-hud-u' }, t('unit.steps')),
-          ],
-        }),
+          stats && h('span', {
+            className: 'dsh-hud-seg',
+            'data-tone': 'sky',
+            title: stats.turns + ' ' + t('unit.turns') + ' · ' + stats.steps + ' ' + t('unit.steps'),
+          },
+            h(Glyph, { path: PATHS.turns }),
+            h('span', { className: 'dsh-hud-v' }, stats.turns),
+            density !== 'minimal' && h('span', { className: 'dsh-hud-u' }, t('unit.turns')),
+            h('span', { className: 'dsh-hud-sep' }, '·'),
+            h('span', { className: 'dsh-hud-v' }, stats.steps),
+            density !== 'minimal' && h('span', { className: 'dsh-hud-u' }, t('unit.steps'))),
 
-        wallMs > 0 && h(Chip, {
-          tone: 'violet',
-          title: timeTitle,
-          children: [
-            h(Icon, { key: 'i', path: icons.clock }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, duration(wallMs)),
+          totalTokens !== null && h('span', { className: 'dsh-hud-seg', 'data-tone': 'teal' },
+            h(Glyph, { path: PATHS.tokens }),
+            h('span', { className: 'dsh-hud-v' }, compact(totalTokens)),
+            cacheHit !== null && h('span', { className: 'dsh-hud-u' }, cacheHit + '%'),
+            fold.series.length > 1 && h(Spark, { series: fold.series, max: fold.max })),
+
+          contextPercent !== null && h('span', { className: 'dsh-hud-seg', 'data-tone': 'gauge' },
+            h(Glyph, { path: PATHS.gauge }),
+            h('span', { className: 'dsh-hud-v' }, contextPercent + '%'),
+            h(Meter, { percent: contextPercent, level: contextLevel })),
+
+          wallMs > 0 && density === 'full' && h('span', { className: 'dsh-hud-seg', 'data-tone': 'violet' },
+            h(Glyph, { path: PATHS.clock }),
+            h('span', { className: 'dsh-hud-v' }, duration(wallMs))),
+
+          spendText !== null && density === 'full' && h('span', { className: 'dsh-hud-seg', 'data-tone': 'gold' },
+            h(Glyph, { path: PATHS.coin }),
+            h('span', { className: 'dsh-hud-v' }, spendText)),
+
+          fold.errors > 0 && h('span', { className: 'dsh-hud-seg', 'data-tone': 'pink' },
+            h(Glyph, { path: PATHS.wrench }),
+            h('span', { className: 'dsh-hud-v' }, fold.errors)),
+
+          h('svg', {
+            className: 'dsh-hud-chev',
+            width: 10,
+            height: 10,
+            viewBox: '0 0 16 16',
+            fill: 'none',
+            'aria-hidden': 'true',
+          }, PATHS.chevron),
+        ),
+
+        open && h('div', {
+          className: 'dsh-hud-panel',
+          role: 'dialog',
+          'aria-label': t('label'),
+        },
+          h('div', { className: 'dsh-hud-panel-head' },
+            h('span', { className: 'dsh-hud-dot', 'aria-hidden': 'true' }),
+            h('span', { className: 'dsh-hud-panel-title' }, statusLabel),
+            queued > 0 && h('span', { className: 'dsh-hud-badge' }, queued + ' ' + t('unit.queued'))),
+
+          h('div', { className: 'dsh-hud-panel-section' },
+            h('span', { className: 'dsh-hud-section-title' }, t('section.turns'))),
+          h('div', { className: 'dsh-hud-chart' },
+            fold.series.length > 1
+              ? h(Spark, { series: fold.series, max: fold.max, height: 34, width: 8 })
+              : h('span', { className: 'dsh-hud-empty' }, t('empty'))),
+          stats && h('div', { className: 'dsh-hud-panel-inline' },
+            h('span', null, stats.turns + ' ' + t('unit.turns')),
+            h('span', { className: 'dsh-hud-sep' }, '·'),
+            h('span', null, stats.steps + ' ' + t('unit.steps'))),
+
+          stats && h('div', { className: 'dsh-hud-panel-section' },
+            h('span', { className: 'dsh-hud-section-title' }, t('section.time')),
             h(SplitBar, {
-              key: 'bar',
+              width: 120,
               parts: [
                 { value: stats.llmMs, color: '#a78bfa' },
                 { value: stats.toolMs, color: '#fbbf24' },
               ],
+            })),
+          stats && h('div', { className: 'dsh-hud-rows' },
+            h(Row, { label: t('row.llm'), value: duration(stats.llmMs), tone: 'violet' }),
+            h(Row, { label: t('row.tool'), value: duration(stats.toolMs), tone: 'gold' }),
+            stats.ttftSteps > 0 && h(Row, {
+              label: t('row.ttft'),
+              value: duration(stats.ttftMs / stats.ttftSteps),
+              tone: 'sky',
             }),
-          ],
-        }),
+            speed !== null && h(Row, { label: t('row.speed'), value: Math.round(speed) + ' ' + t('unit.speed'), tone: 'orange' })),
 
-        totalTokens !== null && h(Chip, {
-          tone: 'teal',
-          title: tokenTitle,
-          children: [
-            h(Icon, { key: 'i', path: icons.tokens }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, compact(totalTokens)),
-            cacheHit !== null && h('span', { key: 'c', className: 'dsh-hud-u' }, cacheHit + '%'),
-            fold.series.length > 1 && h(Spark, { key: 's', series: fold.series, max: fold.max }),
-          ],
-        }),
+          usage && h('div', { className: 'dsh-hud-panel-section' },
+            h('span', { className: 'dsh-hud-section-title' }, t('section.tokens'))),
+          usage && h('div', { className: 'dsh-hud-rows' },
+            h(Row, { label: t('row.input'), value: compact(usage.uncachedInputTokens), tone: 'teal' }),
+            h(Row, { label: t('row.output'), value: compact(usage.outputTokens), tone: 'teal' }),
+            cacheHit !== null && h(Row, { label: t('row.cache'), value: cacheHit + '%', tone: 'teal' })),
 
-        contextPercent !== null && h(Chip, {
-          tone: 'gauge',
-          title: contextTitle,
-          children: [
-            h(Icon, { key: 'i', path: icons.gauge }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, contextPercent + '%'),
-            h(Bar, { key: 'b', percent: contextPercent, level: contextLevel }),
-          ],
-        }),
+          contextPercent !== null && h('div', { className: 'dsh-hud-panel-section' },
+            h('span', { className: 'dsh-hud-section-title' }, t('section.context')),
+            h(Meter, { percent: contextPercent, level: contextLevel, width: 120 })),
+          contextPercent !== null && h('div', { className: 'dsh-hud-rows' },
+            h(Row, { label: t('row.pressure'), value: compact(usedTokens) }),
+            h(Row, { label: t('row.window'), value: compact(windowTokens) })),
 
-        speed !== null && h(Chip, {
-          tone: 'orange',
-          title: t('chip.speed'),
-          optional: 2,
-          children: [
-            h(Icon, { key: 'i', path: icons.bolt }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, String(Math.round(speed))),
-            h('span', { key: 'u', className: 'dsh-hud-u' }, t('unit.speed')),
-          ],
-        }),
-
-        money !== null && h(Chip, {
-          tone: 'gold',
-          title: t('chip.cost') + ' · ' + t('tip.costNote'),
-          optional: 1,
-          children: [
-            h(Icon, { key: 'i', path: icons.coin }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, money),
-          ],
-        }),
-
-        fold.calls > 0 && h(Chip, {
-          tone: fold.errors > 0 ? 'pink' : 'slate',
-          title: toolTitle,
-          optional: 2,
-          children: [
-            h(Icon, { key: 'i', path: icons.wrench }),
-            h('span', { key: 'v', className: 'dsh-hud-v' }, fold.calls),
-            fold.errors > 0 && h('span', { key: 'e', className: 'dsh-hud-err' }, fold.errors),
-          ],
-        }),
+          (fold.calls > 0 || spendText !== null) && h('div', { className: 'dsh-hud-panel-section' },
+            h('span', { className: 'dsh-hud-section-title' },
+              [fold.calls > 0 ? t('section.tools') : null, spendText !== null ? t('section.cost') : null].filter(Boolean).join(' · '))),
+          h('div', { className: 'dsh-hud-rows' },
+            fold.calls > 0 && h(Row, { label: t('row.calls'), value: String(fold.calls), tone: 'slate' }),
+            fold.errors > 0 && h(Row, { label: t('row.errors'), value: String(fold.errors), tone: 'pink' }),
+            spendText !== null && h(Row, { label: t('row.estimated'), value: spendText, tone: 'gold' })),
+        ),
       )
     }
 
     // ── styles ──────────────────────────────────────────────────────────────
     const CSS = [
-      '.dsh-hud{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;font:11px/1 inherit;letter-spacing:.01em;color:var(--dsw-alias-label-secondary)}',
-      '.dsh-hud-chip{display:inline-flex;align-items:center;gap:5px;flex:none;height:22px;padding:0 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--hud-accent,#8b9bb4) 26%,transparent);background:color-mix(in srgb,var(--hud-accent,#8b9bb4) 9%,var(--dsw-alias-bg-layer-1,#1c1c1c));white-space:nowrap;transition:background .15s ease,border-color .15s ease}',
-      '.dsh-hud-chip:hover{background:color-mix(in srgb,var(--hud-accent,#8b9bb4) 17%,var(--dsw-alias-bg-layer-1,#1c1c1c));border-color:color-mix(in srgb,var(--hud-accent,#8b9bb4) 48%,transparent)}',
-      '.dsh-hud-i{display:block;flex:none;color:var(--hud-accent,var(--dsw-alias-label-secondary,#9aa7b8))}',
+      '.dsh-hud{position:relative;display:inline-flex;align-items:center;min-width:0;max-width:min(58%,520px);font:11px/1 inherit;letter-spacing:.01em;color:var(--dsw-alias-label-secondary);z-index:3}',
+      '.dsh-hud-trigger{display:inline-flex;align-items:center;gap:0;min-width:0;max-width:100%;height:24px;padding:0 8px;border-radius:7px;border:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1c1c1c) 78%,transparent);color:var(--dsw-alias-label-secondary,#9aa7b8);font:inherit;cursor:pointer;overflow:hidden;white-space:nowrap;transition:background .15s ease,border-color .15s ease}',
+      '.dsh-hud-trigger:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#1c1c1c) 92%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 34%,transparent)}',
+      '.dsh-hud-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#6dbf8c);outline-offset:2px}',
+      '.dsh-hud[data-open="1"] .dsh-hud-trigger{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#6dbf8c) 46%,transparent)}',
+      '.dsh-hud-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--hud-accent,var(--dsw-alias-state-idle-primary,#94a3b8));box-shadow:0 0 6px var(--hud-accent,transparent);margin-right:5px}',
+      '.dsh-hud[data-tone="run"]{--hud-accent:var(--dsw-alias-state-success-primary,#34d399)}',
+      '.dsh-hud[data-tone="wait"]{--hud-accent:var(--dsw-alias-state-warn-primary,#fbbf24)}',
+      '.dsh-hud[data-tone="err"]{--hud-accent:var(--dsw-alias-state-error-primary,#fb7185)}',
+      '.dsh-hud[data-tone="idle"]{--hud-accent:var(--dsw-alias-state-idle-primary,#94a3b8)}',
+      '.dsh-hud[data-tone="run"] .dsh-hud-dot{animation:dsh-hud-pulse 1.6s ease-in-out infinite}',
+      '.dsh-hud-status-label{color:var(--hud-accent,var(--dsw-alias-label-secondary,#9aa7b8));font-weight:600;margin-right:2px}',
+      '.dsh-hud-seg{display:inline-flex;align-items:center;gap:4px;flex:none;padding-left:7px;margin-left:7px;border-left:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 16%,transparent)}',
+      '.dsh-hud-seg[data-tone="sky"]{--hud-seg:#38bdf8}',
+      '.dsh-hud-seg[data-tone="teal"]{--hud-seg:#2dd4bf}',
+      '.dsh-hud-seg[data-tone="gauge"]{--hud-seg:#60a5fa}',
+      '.dsh-hud-seg[data-tone="violet"]{--hud-seg:#a78bfa}',
+      '.dsh-hud-seg[data-tone="gold"]{--hud-seg:#facc15}',
+      '.dsh-hud-seg[data-tone="pink"]{--hud-seg:#f472b6}',
+      '.dsh-hud-seg[data-tone="slate"]{--hud-seg:#94a3b8}',
+      '.dsh-hud-i{display:block;flex:none;color:var(--hud-seg,var(--dsw-alias-label-secondary,#9aa7b8))}',
       '.dsh-hud-v{color:var(--dsw-alias-label-primary,#f2f2f2);font-weight:600;font-variant-numeric:tabular-nums}',
-      '.dsh-hud-u{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.66;font-size:10px;font-weight:500}',
+      '.dsh-hud-u{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.6;font-size:10px;font-weight:500}',
       '.dsh-hud-sep{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.4;margin:0 -1px}',
-      '.dsh-hud-err{color:#fb7185;font-weight:700;font-variant-numeric:tabular-nums}',
-      '.dsh-hud-status{display:inline-flex;align-items:center;gap:5px;flex:none;height:22px;padding:0 8px 0 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--hud-accent,#8b9bb4) 30%,transparent);background:color-mix(in srgb,var(--hud-accent,#8b9bb4) 12%,var(--dsw-alias-bg-layer-1,#1c1c1c));color:var(--hud-accent,#8b9bb4);font-weight:600}',
-      '.dsh-hud-status-label{color:var(--hud-accent,#8b9bb4)}',
-      '.dsh-hud-dot{width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;box-shadow:0 0 6px currentColor}',
-      '.dsh-hud-status[data-tone="run"] .dsh-hud-dot{animation:dsh-hud-pulse 1.6s ease-in-out infinite}',
-      '.dsh-hud-spark{color:var(--hud-accent,#2dd4bf);flex:none;margin-left:1px;opacity:.95}',
-      '.dsh-hud-split{display:inline-flex;gap:1px;align-items:center;height:5px;border-radius:2px;overflow:hidden;margin-left:1px;opacity:.9}',
+      '.dsh-hud-spark{color:var(--hud-seg,#2dd4bf);flex:none;margin-left:2px;opacity:.95}',
+      '.dsh-hud-split{display:inline-flex;gap:1px;align-items:center;height:5px;border-radius:2px;overflow:hidden;opacity:.95;flex:none}',
       '.dsh-hud-split>i{display:block;height:100%}',
-      '.dsh-hud-bar{position:relative;display:block;width:26px;height:4px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 22%,transparent);flex:none}',
+      '.dsh-hud-bar{position:relative;display:block;height:4px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 20%,transparent);flex:none;margin-left:2px}',
       '.dsh-hud-bar>i{display:block;height:100%;border-radius:2px;transition:width .3s ease}',
-      '.dsh-hud [data-tone="run"]{--hud-accent:var(--dsw-alias-state-success-primary,#34d399)}',
-      '.dsh-hud [data-tone="wait"]{--hud-accent:var(--dsw-alias-state-warn-primary,#fbbf24)}',
-      '.dsh-hud [data-tone="err"]{--hud-accent:var(--dsw-alias-state-error-primary,#fb7185)}',
-      '.dsh-hud [data-tone="idle"]{--hud-accent:var(--dsw-alias-state-idle-primary,#94a3b8)}',
-      '.dsh-hud [data-tone="sky"]{--hud-accent:#38bdf8}',
-      '.dsh-hud [data-tone="violet"]{--hud-accent:#a78bfa}',
-      '.dsh-hud [data-tone="teal"]{--hud-accent:#2dd4bf}',
-      '.dsh-hud [data-tone="gauge"]{--hud-accent:#60a5fa}',
-      '.dsh-hud [data-tone="orange"]{--hud-accent:#fb923c}',
-      '.dsh-hud [data-tone="gold"]{--hud-accent:#facc15}',
-      '.dsh-hud [data-tone="pink"]{--hud-accent:#f472b6}',
-      '.dsh-hud [data-tone="slate"]{--hud-accent:#94a3b8}',
+      '.dsh-hud-chev{flex:none;margin-left:5px;opacity:.55;color:var(--dsw-alias-label-secondary,#9aa7b8);transition:transform .15s ease}',
+      '.dsh-hud[data-open="1"] .dsh-hud-chev{transform:rotate(180deg)}',
+      '.dsh-hud-panel{position:absolute;top:calc(100% + 6px);right:0;width:272px;max-height:min(70vh,520px);overflow:auto;padding:10px 12px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,#3a3a3a);background:var(--dsw-alias-bg-overlay,#151515);box-shadow:0 16px 44px rgba(0,0,0,.45);font:11px/1.45 inherit;color:var(--dsw-alias-label-secondary,#9aa7b8);z-index:80;cursor:default}',
+      '.dsh-hud-panel-head{display:flex;align-items:center;gap:6px;margin-bottom:8px}',
+      '.dsh-hud-panel-title{color:var(--hud-accent,var(--dsw-alias-label-primary,#f2f2f2));font-weight:600;font-size:12px}',
+      '.dsh-hud-badge{margin-left:auto;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#fbbf24) 16%,transparent);color:var(--dsw-alias-state-warn-primary,#fbbf24);font-size:10px}',
+      '.dsh-hud-panel-section{display:flex;align-items:center;gap:8px;margin:10px 0 4px}',
+      '.dsh-hud-section-title{color:var(--dsw-alias-label-primary,#f2f2f2);font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.75;flex:none}',
+      '.dsh-hud-panel-section::after{content:"";flex:1;height:1px;background:color-mix(in srgb,var(--dsw-alias-label-secondary,#9aa7b8) 14%,transparent)}',
+      '.dsh-hud-chart{display:flex;align-items:flex-end;min-height:36px;color:#2dd4bf;margin:2px 0 2px}',
+      '.dsh-hud-panel-inline{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#9aa7b8)}',
+      '.dsh-hud-rows{display:flex;flex-direction:column;gap:3px}',
+      '.dsh-hud-row{display:flex;align-items:baseline;gap:8px}',
+      '.dsh-hud-row-label{flex:none;color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.85}',
+      '.dsh-hud-row-value{margin-left:auto;color:var(--dsw-alias-label-primary,#f2f2f2);font-variant-numeric:tabular-nums;font-weight:600}',
+      '.dsh-hud-row-value[data-tone="violet"]{color:#a78bfa}',
+      '.dsh-hud-row-value[data-tone="gold"]{color:#facc15}',
+      '.dsh-hud-row-value[data-tone="sky"]{color:#38bdf8}',
+      '.dsh-hud-row-value[data-tone="orange"]{color:#fb923c}',
+      '.dsh-hud-row-value[data-tone="teal"]{color:#2dd4bf}',
+      '.dsh-hud-row-value[data-tone="pink"]{color:#f472b6}',
+      '.dsh-hud-row-value[data-tone="slate"]{color:#94a3b8}',
+      '.dsh-hud-empty{color:var(--dsw-alias-label-secondary,#9aa7b8);opacity:.6}',
       '@keyframes dsh-hud-pulse{0%,100%{opacity:1}50%{opacity:.35}}',
-      '@container (max-width:1050px){.dsh-hud [data-opt="1"]{display:none}}',
-      '@container (max-width:900px){.dsh-hud [data-opt="2"]{display:none}.dsh-hud-spark{display:none}}',
-      '@container (max-width:760px){.dsh-hud-status-label{display:none}}',
-      '@media (prefers-reduced-motion:reduce){.dsh-hud-status[data-tone="run"] .dsh-hud-dot{animation:none}}',
+      '@media (prefers-reduced-motion:reduce){.dsh-hud[data-tone="run"] .dsh-hud-dot{animation:none}}',
     ].join('\n')
 
     function installStyles() {
       try {
-        if (document.getElementById(STYLE_ID)) return
-        const tag = document.createElement('style')
-        tag.id = STYLE_ID
-        tag.dataset.plugin = 'dsh-session-hud'
+        let tag = document.getElementById(STYLE_ID)
+        if (!tag) {
+          tag = document.createElement('style')
+          tag.id = STYLE_ID
+          tag.dataset.plugin = 'dsh-session-hud'
+          document.head.appendChild(tag)
+        }
         tag.textContent = CSS
-        document.head.appendChild(tag)
       } catch { /* no document outside the browser */ }
     }
 

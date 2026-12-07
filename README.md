@@ -28,7 +28,7 @@
 ## 现在记录了什么（2026-12-07）
 
 - DSH **0.2.2-rc.5**，profile `desktop`（`~/.dsh/profiles/desktop`）
-- 7 个 bundle：`dsh-base`、`dsh-web-app`、`dshmarket`、`dsh-ops`、`dsh-cost-meter`、`dsh-better-sidebar`、`dsh-ui-zoom`
+- 8 个 bundle：`dsh-base`、`dsh-web-app`、`dshmarket`、`dsh-ops`、`dsh-cost-meter`、`dsh-better-sidebar`、`dsh-ui-zoom`，以及本地 bundle `dsh-session-hud`（顶部会话遥测带，源码在 `custom/plugins/`）
 - 1 个已安装但停用：`dsh-claude-style`（0.22.2）
 - 主题/字号、聊天展开方式、模型接入（含自建 baseURL 与 Claude/MiniMax provider）等全部配置
 

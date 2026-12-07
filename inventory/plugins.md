@@ -14,12 +14,23 @@
 | `dsh-cost-meter` | 1.9.87 | `>=0.2.0-rc.1 <0.3.0-0` | npm | 会话/当日费用统计、模型价格目录、订阅额度与余额查询 |
 | `dsh-better-sidebar` | 0.33.0 | `>=0.2.2-rc.3 <0.3.0` | npm | 右侧工作台：文件树、编辑器、Git、任务、侧边对话、底部终端 |
 | `dsh-ui-zoom` | 0.4.5 | `>=0.1.0-rc.6` | npm | Ctrl+滚轮缩放页面（60–180%，记忆） |
+| `dsh-session-hud` | 0.1.0 | 未声明 | 本地 `custom/plugins/`（`link:`） | 对话标题行的会话遥测带：状态/轮次/Token/上下文，点击展开完整面板 |
 
 ## 已安装、已停用
 
 | 插件 | 版本 | 状态 | 说明 |
 | --- | --- | --- | --- |
 | `dsh-claude-style` | 0.22.2 | 停用（`cordis.patch.yml` 中 `ui-skin-claude-style` 被 `disabled: true`） | Claude Code 风格主题包；保留安装以便随时切回 |
+
+## 本地 bundle
+
+`dsh-session-hud` 不是从 npm 安装的，而是本仓库里的源码目录：
+
+- 源码：`custom/plugins/dsh-session-hud/`（`client.js` 为浏览器端，`index.js` 为空宿主半）；
+- profile 里是 `link:` 依赖，指向本仓库的绝对路径——**换机器会失效**；
+- `restore.sh` 在安装前会调用 `scripts/relink-local-plugins.mjs`，把 `link:` 重写成本机仓库里的路径，
+  然后用非 frozen 的 `pnpm install` 更新 lockfile；
+- 改完 `client.js` 后由客户端 HMR 热更新，下次导出时 `export.sh` 会记录源码改动（git diff 可见）。
 
 ## 版本策略
 

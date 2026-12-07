@@ -61,6 +61,43 @@
 
 ---
 
+## 2026-12-07 — 顶部会话遥测带（dsh-session-hud）
+
+**改了什么**
+
+- 新增本地 bundle `dsh-session-hud@0.1.0`，源码在 `custom/plugins/dsh-session-hud/`，
+  通过 `link:` 装入 profile，宿主半为空、浏览器半注册到
+  `conversation.session.header.utilities`（order 4）。
+- 把底部统计（轮次/速度、Token/缓存、上下文）与轨迹里没露出的数据（模型/工具耗时、首字延迟、
+  工具调用与失败、费用）整合成顶部一条遥测带：状态点、轮次/步数、Token+缓存+逐轮柱图、
+  上下文占用条；点击展开完整明细面板。
+- 按标题行宽度自动三档密度（<760 / 760–980 / ≥980px），宽度不足时先牺牲次要信息，
+  保证会话标题不会被挤掉。
+- 恢复流程：`restore.sh` 新增本地插件 relink（`scripts/relink-local-plugins.mjs`），
+  换机器后 `link:` 会指向本机仓库路径。
+- 顺带记录本次漂移：`ui-chat` 的 `transcriptView` 由 `verbose` 变为 `standard`（用户在 Settings 里改的）。
+
+**为什么**
+
+- 底部输入框下方的信息离视线中心远，且轨迹/日志里的耗时、首字、工具失败等从未展示；
+  顶部标题行是视觉中心，适合做常驻总览。
+- 按需展开明细，避免为了信息量牺牲会话标题与可点击区域。
+
+**影响**
+
+- 新增 profile 依赖 `dsh-session-hud`（本地 link），bundle 列表增加一项。
+- 不影响底部原有统计与 cost-meter；停用本插件即恢复原状。
+- 验证：SSR 渲染测试（运行/待确认/失败/空数据/紧凑宽度、面板展开）全部通过；
+  已安装并在当前会话顶部实测渲染（截图核对），槽位 occupant `dsh-session-hud` active。
+  未验证：不同窗口宽度下的三档密度切换（需手动缩放窗口确认）。
+
+**回退**
+
+- 插件页停用 `Session HUD`，或 `plugin_manager` 移除 `dsh-session-hud`；
+  历史配置可用 `git revert` 回到上一条提交。
+
+---
+
 ## 模板（下次照抄）
 
 ```md

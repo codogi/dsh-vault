@@ -18,6 +18,7 @@ DSH 的界面自定义有三种落点，恢复能力完全不同。**每次改�
 
 | 日期 | 自定义项 | 类型 | 落点 / 键 | 恢复方式 | 备注 |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-07 | 顶部会话遥测带 `dsh-session-hud` | B | 本地 bundle：`custom/plugins/dsh-session-hud/`，注册进 `conversation.session.header.utilities`（order 4） | `restore.sh` 自动 relink 本地插件 | 按标题行宽度三档密度；点击展开明细面板 |
 | 2026-12-07 | better-sidebar 的 Git 面板展示 | B + C | 持久偏好 → patch entry `better-sidebar`；会话级状态 → localStorage `dsh-sidebar:v1:<sessionId>` | 持久偏好随 `restore.sh`；会话级状态不迁移 | 见下方「Git 面板的两层状态」 |
 | 2026-12-07 | 深色主题 / 字号 14 / 代码 13 / 终端 13 | A | `ui-theme` | `restore.sh` | — |
 | 2026-12-07 | 聊天详细展开 + 用量明细 | A | `ui-chat` | `restore.sh` | — |
@@ -115,22 +116,20 @@ LevelDB 是追加写 + 压缩的，这个命令只能看到「近期写入的键
 
 ---
 
-## B 类：本地插件源码（未来会用到）
+## B 类：本地插件源码
 
-如果以后做的界面是以**本地插件**形式存在（而不是从 npm 安装）：
+界面以**本地 bundle** 形式存在（不是从 npm 安装）时：
 
-1. 源码放 `custom/plugins/<包名>/`，自带 `package.json`、`cordis.patch.yml`、`lib/`；
-2. 在 `inventory/plugins.md` 记录包名、版本、`engines.dsh`、以及安装命令；
-3. 新机器恢复时，`restore.sh` 只能恢复 npm 依赖；本地包需要手动：
+1. 源码放 `custom/plugins/<包名>/`，自带 `package.json`、`cordis.patch.yml`、`client.js`、`index.js`；
+2. 用 `plugin_manager` 的 `install_bundle` 指向该目录安装，profile 里会得到一条 `link:` 依赖；
+3. 在 `inventory/plugins.md` 记录用途与版本；
+4. `restore.sh` 会自动处理换机问题：它先复制快照，再调用
+   `scripts/relink-local-plugins.mjs` 把 `link:` 重写成本机仓库路径，然后用非 frozen 的
+   `pnpm install` 让 lockfile 跟上；
+5. 修改 `client.js` 后客户端 HMR 会热更新；`export.sh` 不会记录插件源码（源码本来就在仓库里，
+   直接 git diff 即可）。
 
-   ```bash
-   # 把 custom/plugins/<包名> 拷到 profile 目录下，然后用 pnpm 链接
-   cd ~/.dsh/profiles/desktop
-   pnpm add file:./custom-plugins/<包名>
-   ```
-
-4. 这条流程目前没有脚本化（`restore.sh` 不猜本地路径）。真出现本地插件时，
-   在 `docs/changelog.md` 里写清安装步骤，必要时再补一个 `scripts/link-local-plugins.sh`。
+当前的例子：`dsh-session-hud`（顶部会话遥测带）。
 
 ---
 
