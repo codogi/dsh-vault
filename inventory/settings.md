@@ -94,10 +94,12 @@ patch 里有两段针对同一 entry 的记录：
 以下内容**不会**出现在 `cordis.patch.yml`，恢复时要单独处理：
 
 1. **凭据** — `~/.dsh/.credentials.yaml`、环境变量（`ANTHROPIC_API_KEY` 等）。
-2. **插件自己的客户端状态** — 例如 `dsh-better-sidebar` 的
-   `tasksViewMode`、`editorGitGutter`、`customCss`、`tabsEnabled` / `viewersEnabled` 等
-   属于「volatile」配置：它们在运行时可调，但可能只存在客户端。
-   落点与导出方法见 [`../docs/custom-ui.md`](../docs/custom-ui.md)。
+2. **插件自己的偏好与会话状态** — `dsh-better-sidebar` 的 `editorGitGutter`、`tasksViewMode`、
+   `customCss`、`tabsEnabled` / `viewersEnabled` 等属于插件 Config：
+   通过 Settings → Side card 修改时会以 `id: better-sidebar` 写入本文件（当前快照里没有这个 entry，
+   说明偏好都是默认值）；而 Git 面板当前页签、提交图筛选等是 localStorage 里的
+   `dsh-sidebar:v1:<sessionId>`，按会话记忆，不跨终端。
+   详见 [`../docs/custom-ui.md`](../docs/custom-ui.md)。
 3. **会话级 UI 状态** — 右侧栏宽度、每个会话的页签、缩放比例等，属于会话/客户端记忆，
    不跨终端迁移。
 4. **工作区列表** — `~/.dsh/storages/workspace.json` 记录的是本机路径与历史会话，

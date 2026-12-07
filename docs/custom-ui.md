@@ -18,21 +18,50 @@ DSH 的界面自定义有三种落点，恢复能力完全不同。**每次改�
 
 | 日期 | 自定义项 | 类型 | 落点 / 键 | 恢复方式 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-07 | Git 展示方式（具体项待确认） | ? | ? | 待补充 | 见下方「待确认」 |
+| 2026-12-07 | better-sidebar 的 Git 面板展示 | B + C | 持久偏好 → patch entry `better-sidebar`；会话级状态 → localStorage `dsh-sidebar:v1:<sessionId>` | 持久偏好随 `restore.sh`；会话级状态不迁移 | 见下方「Git 面板的两层状态」 |
 | 2026-12-07 | 深色主题 / 字号 14 / 代码 13 / 终端 13 | A | `ui-theme` | `restore.sh` | — |
 | 2026-12-07 | 聊天详细展开 + 用量明细 | A | `ui-chat` | `restore.sh` | — |
 | 2026-12-07 | 自建 DeepSeek baseURL + 默认模型 | A | `llm-deepseek`、`agent-default-model` | `restore.sh` + 单独配 key | — |
 | 2026-12-07 | Claude / MiniMax provider | A | `llm-pi-ai` | `restore.sh` + 环境变量 | key 只记变量名 |
 | 2026-11-25 | Claude 风格主题包（已停用） | B | `dsh-claude-style` + `ui-skin-claude-style` | `restore.sh` | 保留安装 |
 
-### 待确认
+### Git 面板的两层状态（better-sidebar）
 
-> **「改动 git 的展示方式」** —— 需要确认具体是：
-> - `dsh-better-sidebar` 的 Git 面板设置（提交图 / 变更分组 / 编辑器 git gutter），还是
-> - DSH 原生「工作区变更」面板，还是
-> - git CLI 的全局配置（`~/.gitconfig`、分页器、别名）。
->
-> 确认后把落点和恢复方式补进上表；如果是 C 类，用下面的片段导出。
+`dsh-better-sidebar` 的 Git 相关能力分两层，**恢复策略不同**：
+
+**① 持久偏好 → 会进 `cordis.patch.yml`**
+
+Settings → Side card 里的开关（`editorGitGutter`、`tasksViewMode`、`customCss`、
+`tabsEnabled` / `viewersEnabled`、`explorerExclude` 等）由 DSH 的 settings 服务写回 profile patch，
+entry id 是 `better-sidebar`。这类改动 `export.sh` 能自动捕获，`restore.sh` 能原样带回。
+
+> 当前快照里**没有** `better-sidebar` entry —— 说明这些偏好目前全是默认值
+> （例如 `editorGitGutter` 默认开启）。
+
+**② 会话级界面状态 → 只存在客户端**
+
+Git 面板里当前停在「Git / 本轮文件」哪个页签、提交图的分支筛选、面板宽度等，
+存在 localStorage 的 `dsh-sidebar:v1:<sessionId>` 里，**按会话独立记忆**。
+这类状态：
+
+- 不会进 `export.sh`；
+- 换终端不会带走；
+- 但也**不属于"配置"**——每个会话重新点一下即可，不影响功能；
+- 升级 DSH 时可能因键名版本变化（`v1` → `v2`）而重置，属于正常现象。
+
+**怎么判断自己改的是哪层？**
+
+改完之后立刻执行：
+
+```bash
+bash scripts/export.sh --check
+```
+
+- 出现 `cordis.patch.yml` 的 diff → ① 类，`export.sh` 后提交即可；
+- 没有任何 diff → ② 类会话状态，不需要记录（登记表里留一行说明就行）。
+
+**已知的特殊情况**：`dsh-claude-style` 的停用标记同时写在 `cordis.patch.yml` 和
+插件市场的 `.dsh-market/state.json` 里；恢复时以 patch 为准。
 
 ---
 
