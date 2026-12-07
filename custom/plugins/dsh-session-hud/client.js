@@ -17,6 +17,9 @@ window.__ModuleLoader__.load({
     const MAX_TREE = 64
     const SLOT_COUNT = 6
     const LAYOUT_KEY = 'dsh-session-hud:layout'
+    const WINDOW_KEY = 'dsh-session-hud:window'
+    const WINDOW_OPTIONS = [3, 5, 10, 15, 30]
+    const DEFAULT_WINDOW = 5
     const CURRENCY_KEY = 'dsh-session-hud:currency'
     const DEFAULT_LAYOUT = ['cost', 'cache', 'turn', 'live', 'ttft', 'context']
     const DEFAULT_CURRENCY = { symbol: '¥', rate: 6.6706, decimals: 2 }
@@ -45,7 +48,7 @@ window.__ModuleLoader__.load({
       'cache.desc': '缓存读取 ÷（未缓存输入 + 缓存读 + 缓存写），含子任务',
       'turn.label': '本轮速度',
       'turn.desc': '本轮最近 30 秒的平均输出速度；停下来后会在这 30 秒窗口内逐渐下降，结束后显示整轮平均值',
-      'live.label': '近 5 秒速度',
+      'live.labelPattern': '近 {n} 秒速度',
       'live.desc': '滑动 5 秒平均输出速度，含子任务增量；无输出时显示 0 t/s',
       'ttft.label': '首字延迟',
       'ttft.desc': '当前会话平均首字延迟（ttftMs / ttftSteps）',
@@ -67,6 +70,12 @@ window.__ModuleLoader__.load({
       'contextTokens.desc': '已用 / 窗口的绝对 token 数（如 68k/128k）',
       'model.label': '模型',
       'model.desc': '最近一次请求使用的模型 id',
+      'roundSpeed.label': '任务速度',
+      'roundSpeed.desc': '本次指令从发出到任务结束（含子智能体）的平均输出速度',
+      'roundIdle.label': '无输出',
+      'roundIdle.desc': '本次任务累计「没有输出」的秒数，任务结束后保留结果',
+      'window.label': '滑动窗口',
+      'window.hint': '近 N 秒速度使用的窗口长度',
       'health.label': '顺畅度',
       'health.desc': '近 80 个节点的综合评分：重试、失败轮次、工具失败率、最长无输出都会扣分（100 最好）',
       'stall.label': '最长停顿',
@@ -103,7 +112,7 @@ window.__ModuleLoader__.load({
       'cache.desc': 'cache read / prompt input, subagents included',
       'turn.label': 'Turn speed',
       'turn.desc': 'Average output rate of the current turn over the last 30 seconds; tapers when output stops and shows the turn average once it ends',
-      'live.label': 'Live 5s speed',
+      'live.labelPattern': 'Live {n}s speed',
       'live.desc': 'Sliding 5s average including subagent deltas; 0 t/s when idle',
       'ttft.label': 'First token',
       'ttft.desc': 'Average first-token latency of this session',
@@ -125,6 +134,12 @@ window.__ModuleLoader__.load({
       'contextTokens.desc': 'Used / window in absolute tokens',
       'model.label': 'Model',
       'model.desc': 'Model id of the latest request',
+      'roundSpeed.label': 'Task speed',
+      'roundSpeed.desc': 'Average output speed from your instruction until the whole task (subagents included) finishes',
+      'roundIdle.label': 'No output',
+      'roundIdle.desc': 'Total seconds without output in this task; kept after the task ends',
+      'window.label': 'Window',
+      'window.hint': 'Length of the rolling window used by the live speed metric',
       'health.label': 'Smoothness',
       'health.desc': 'Composite 0-100 over the last 80 nodes: retries, failed turns, tool failures and the longest silent gap deduct points',
       'stall.label': 'Longest gap',
@@ -481,10 +496,13 @@ window.__ModuleLoader__.load({
     const METRIC_IDS = [
       'cost', 'cache', 'turn', 'live', 'ttft', 'context',
       'tokens', 'turns', 'llm', 'tool', 'calls', 'subagents', 'contextTokens', 'model',
-      'health', 'stall', 'retries',
+      'health', 'stall', 'retries', 'roundSpeed', 'roundIdle',
     ]
 
+    let liveWindowSec = DEFAULT_WINDOW
+
     function metricLabel(id) {
+      if (id === 'live') return t('live.labelPattern').split('{n}').join(String(liveWindowSec))
       return t(id + '.label')
     }
 
@@ -659,6 +677,31 @@ window.__ModuleLoader__.load({
             title: metricLabel(id) + ' · ' + d.maxStall + 's',
           }
         }
+        case 'roundSpeed': {
+          const round = d.round
+          if (!round || !round.start) return none
+          const elapsed = Math.max(3, round.elapsedMs / 1000)
+          const speed = round.tokens / elapsed
+          const shownRound = speed > 0 && speed < 10 ? speed.toFixed(1) : String(Math.round(speed))
+          return {
+            value: shownRound,
+            unit: t('unit'),
+            tone: 'teal',
+            icon: PATHS.pulse,
+            title: metricLabel(id) + ' · ' + Math.round(round.tokens) + ' tokens / ' + Math.round(elapsed) + 's',
+          }
+        }
+        case 'roundIdle': {
+          const round = d.round
+          if (!round || !round.start) return none
+          const seconds = Math.round(round.idleMs / 1000)
+          return {
+            value: seconds + 's',
+            tone: seconds >= 60 ? 'pink' : seconds >= 20 ? 'gold' : 'slate',
+            icon: PATHS.hourglass,
+            title: metricLabel(id) + ' · ' + seconds + 's',
+          }
+        }
         case 'retries': {
           if (!d.health || d.health.retries <= 0) return none
           return {
@@ -701,6 +744,20 @@ window.__ModuleLoader__.load({
       return out
     }
 
+    function loadWindow() {
+      try {
+        const raw = Number(window.localStorage.getItem(WINDOW_KEY))
+        if (WINDOW_OPTIONS.includes(raw)) return raw
+      } catch { /* ignore */ }
+      return DEFAULT_WINDOW
+    }
+
+    function saveWindow(value) {
+      try {
+        window.localStorage.setItem(WINDOW_KEY, String(value))
+      } catch { /* ignore */ }
+    }
+
     function loadLayout() {
       try {
         const raw = window.localStorage.getItem(LAYOUT_KEY)
@@ -738,7 +795,7 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function Drawer({ layout, onChange, onReset, onClose, data }) {
+    function Drawer({ layout, onChange, onReset, onClose, data, windowSec, onWindow }) {
       const dragRef = useRef(null)
       const [dragging, setDragging] = useState(null)
       const [over, setOver] = useState(null)
@@ -833,6 +890,17 @@ window.__ModuleLoader__.load({
           h('span', { className: 'dsh-hud-drawer-title' }, t('layout.title')),
           h('button', { type: 'button', className: 'dsh-hud-done', onClick: onClose }, t('layout.done'))),
         h('p', { className: 'dsh-hud-drawer-hint' }, t('layout.hint')),
+
+        h('div', { className: 'dsh-hud-window' },
+          h('span', { className: 'dsh-hud-window-label' }, t('window.label')),
+          WINDOW_OPTIONS.map((seconds) => h('button', {
+            key: seconds,
+            type: 'button',
+            className: 'dsh-hud-window-opt',
+            'data-active': seconds === windowSec ? '1' : undefined,
+            onClick: () => onWindow(seconds),
+          }, seconds + 's')),
+          h('span', { className: 'dsh-hud-window-hint' }, t('window.hint'))),
 
         h('div', { className: 'dsh-hud-section-label' }, t('layout.slots')),
         h('div', { className: 'dsh-hud-slotgrid' },
@@ -1001,7 +1069,10 @@ window.__ModuleLoader__.load({
       const ttft = stats && stats.ttftSteps > 0 ? stats.ttftMs / stats.ttftSteps : null
 
       const treeOutput = parentOutput + children.output
-      const liveRef = useRef({ chars: liveChars, ratio: 0.55, treeOutput, parentOutput })
+      const [windowSec, setWindowSec] = useState(loadWindow)
+      liveWindowSec = windowSec
+      const liveRef = useRef({ chars: liveChars, ratio: 0.55, treeOutput, parentOutput, windowSec })
+      liveRef.current.windowSec = windowSec
       liveRef.current.chars = liveChars
       liveRef.current.ratio = step.charsPerToken || 0.55
       liveRef.current.treeOutput = treeOutput
@@ -1011,6 +1082,9 @@ window.__ModuleLoader__.load({
       const [turnRate, setTurnRate] = useState(0)
       const [stall, setStall] = useState(0)
       const [maxStall, setMaxStall] = useState(0)
+      const [roundStats, setRoundStats] = useState(null)
+      const taskRunningRef = useRef(taskRunning)
+      taskRunningRef.current = taskRunning
       const healthFacts = useMemo(() => recentHealth(nodes), [nodes])
       const health = useMemo(() => scoreHealth(healthFacts, maxStall), [healthFacts, maxStall])
       const status = deriveStatus({
@@ -1048,6 +1122,7 @@ window.__ModuleLoader__.load({
         let turnKey = null
         let lastOutputAt = 0
         let maxStallLocal = 0
+        let round = { active: false, start: 0, end: 0, tokens: 0, idleMs: 0, maxStall: 0, lastOutputAt: 0 }
         const turnSamples = []
         let lastChars = liveRef.current.chars
         let lastTree = liveRef.current.treeOutput
@@ -1066,16 +1141,15 @@ window.__ModuleLoader__.load({
           lastTree = tree
           lastParent = parent
           lastAt = now
-          if (seconds > 0) {
-            const parentTokens = deltaChars > 0 ? deltaChars * (liveRef.current.ratio || 0.55) : 0
-            const tokens = parentTokens + deltaChild
-            if (tokens > 0) samples.push({ at: now, tokens })
-          }
-          while (samples.length > 0 && now - samples[0].at > 5000) samples.shift()
+          const parentTokens = deltaChars > 0 ? deltaChars * (liveRef.current.ratio || 0.55) : 0
+          const tokens = parentTokens + deltaChild
+          const windowSize = Math.max(1, liveRef.current.windowSec || 5)
+          if (seconds > 0 && tokens > 0) samples.push({ at: now, tokens })
+          while (samples.length > 0 && now - samples[0].at > windowSize * 1000) samples.shift()
           const windowTokens = samples.reduce((sum, sample) => sum + sample.tokens, 0)
           if (samples.length > 0) {
             decay = null
-            current = current * 0.45 + (windowTokens / 5) * 0.55
+            current = current * 0.45 + (windowTokens / windowSize) * 0.55
           } else {
             // Empty window: fall linearly to 0 over five seconds from the
             // value the pause started at, so thinking reads as a slow taper
@@ -1109,6 +1183,32 @@ window.__ModuleLoader__.load({
             const end = turn.end || turn.start
             const elapsed = Math.max(3, (end - turn.start) / 1000)
             setTurnRate(turn.settled / elapsed)
+          }
+
+          const runningNow = taskRunningRef.current
+          if (runningNow && !round.active) {
+            round = {
+              active: true,
+              start: now,
+              end: 0,
+              tokens: 0,
+              idleMs: 0,
+              maxStall: 0,
+              lastOutputAt: now,
+            }
+          }
+          if (round.active) {
+            const dtMs = Math.max(0, seconds * 1000)
+            round.tokens += tokens
+            if (tokens > 0) round.lastOutputAt = now
+            else round.idleMs += dtMs
+            const gap = Math.max(0, now - round.lastOutputAt)
+            if (gap > round.maxStall) round.maxStall = gap
+            if (!runningNow) {
+              round.active = false
+              round.end = now
+            }
+            setRoundStats({ ...round, elapsedMs: (round.end || now) - round.start })
           }
 
           if (deltaChars > 0 || deltaChild > 0) lastOutputAt = now
@@ -1162,6 +1262,7 @@ window.__ModuleLoader__.load({
         model: step.model,
         health,
         maxStall,
+        round: roundStats,
       }
 
       const applyLayout = (next) => {
@@ -1204,7 +1305,19 @@ window.__ModuleLoader__.load({
         }, h('svg', { className: 'dsh-hud-more-chev', width: 10, height: 10, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
           PATHS.chevron)),
 
-        open && h(Drawer, { layout, onChange: applyLayout, onReset: reset, onClose: () => setOpen(false), data }),
+        open && h(Drawer, {
+          layout,
+          onChange: applyLayout,
+          onReset: reset,
+          onClose: () => setOpen(false),
+          data,
+          windowSec,
+          onWindow: (seconds) => {
+            setWindowSec(seconds)
+            saveWindow(seconds)
+            liveWindowSec = seconds
+          },
+        }),
       )
     }
 
@@ -1349,6 +1462,12 @@ window.__ModuleLoader__.load({
       '.dsh-hud-done{margin-left:auto;padding:2px 2px;border:none;background:transparent;color:#0a84ff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;border-radius:6px}',
       '.dsh-hud-done:hover{opacity:.75}',
       '.dsh-hud-drawer-hint{margin:2px 0 12px;font-size:11px;line-height:1.45;color:rgba(235,235,245,.5)}',
+      '.dsh-hud-window{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}',
+      '.dsh-hud-window-label{font-size:11px;color:#8e8e93;margin-right:2px}',
+      '.dsh-hud-window-opt{padding:3px 9px;border:none;border-radius:7px;background:#2c2c2e;color:rgba(235,235,245,.72);font:inherit;font-size:11px;cursor:pointer;transition:background .15s ease,color .15s ease}',
+      '.dsh-hud-window-opt:hover{background:#3a3a3c}',
+      '.dsh-hud-window-opt[data-active="1"]{background:#0a84ff;color:#fff}',
+      '.dsh-hud-window-hint{flex-basis:100%;font-size:9px;color:rgba(235,235,245,.4)}',
       '.dsh-hud-section-label{margin:2px 0 6px;font-size:11px;font-weight:500;color:#8e8e93}',
       '.dsh-hud-slotgrid{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:8px;margin-bottom:14px}',
       '.dsh-hud-slot{display:flex;flex-direction:column;justify-content:center;min-height:38px;padding:8px 9px;border-radius:10px;background:#2c2c2e;border:1px solid transparent;cursor:grab;transition:background .2s ease,transform .2s cubic-bezier(.25,.8,.25,1),box-shadow .2s ease,border-color .2s ease}',
