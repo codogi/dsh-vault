@@ -129,7 +129,7 @@ bash scripts/verify.sh
 | 插件（market / ops / cost-meter / better-sidebar / ui-zoom） | `restore.sh` 按 lockfile 安装 | 版本与 macOS 上完全一致 |
 | 停用 Claude 主题包 | `cordis.patch.yml` 里的 `disabled: true` | 会自动带上 |
 | 主题、字号、聊天展开、模型接入 | `cordis.patch.yml` | 自动带上 |
-| 本地 bundle `dsh-session-hud`（19 项指标可编排、任务级统计（速度/无输出）、实时状态徽标、顺畅度、子任务汇总、标题行 SA/tasks） | `restore.sh` 自动 relink | 源码在本仓库，改完热更新 |
+| 本地 bundle `dsh-session-hud`（19 项指标可编排（9 个展示位）、任务级统计（速度/无输出）、实时状态徽标、顺畅度信号塔、子任务汇总、标题行 sa/tasks） | `restore.sh` 自动 relink | 源码在本仓库，改完热更新 |
 | 客户端 localStorage 状态 | 不自动 | 需要 `state/client-ui.json`（可选） |
 | 会话/工作区列表 | 不迁移 | 属于本机数据，不是配置 |
 
