@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session HUD",
-    "description": "Six at-a-glance session readings in the conversation header: session cost, cache hit rate, last-turn decode speed, live 5-second output speed, first-token latency and context occupancy.",
+    "description": "Task-level readings in the conversation header: task cost, cache hit rate, last-turn speed, live 5s speed, first-token latency and context occupancy, aggregated across subagents and subtasks.",
     "detail": "docs/DETAIL.md"
   }
 }
