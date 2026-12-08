@@ -3,7 +3,7 @@
   "dshVersion": "0.2.2-rc.5",
   "profile": "dsh-profile-desktop",
   "sourceProfileDir": "~/.dsh/profiles/desktop",
-  "exportedAt": "2026-12-07T12:08:55.620Z",
+  "exportedAt": "2026-12-08T00:59:49.532Z",
   "bundles": [
     "@deepseek-ai/dsh-base",
     "@deepseek-ai/dsh-web-app",
